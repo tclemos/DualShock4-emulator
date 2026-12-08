@@ -3,6 +3,7 @@
 #include "ViGEm\Client.h"
 #include "IniReader\IniReader.h"
 #include "DS4Emulator.h"
+#include "ProfileOverlay.h"
 
 //#include <winsock2.h>
 #pragma comment (lib, "WSock32.Lib")
@@ -367,6 +368,11 @@ void MainTextUpdate() {
 	//system("cls"); DefaultMainText();
 }
 
+std::string ProfileDisplayName(const std::string &ProfileFile) {
+	if (ProfileFile.size() > 4) return ProfileFile.substr(0, ProfileFile.size() - 4);
+	return ProfileFile;
+}
+
 int main(int argc, char **argv)
 {
 	SetConsoleTitle("DS4Emulator 2.2");
@@ -473,6 +479,14 @@ int main(int argc, char **argv)
 	bool CenteringEnable = IniFile.ReadBoolean("KeyboardMouse", "EnableCentering", true);
 	std::string DefaultProfile = IniFile.ReadString("KeyboardMouse", "DefaultProfile", "Default.ini");
 
+	// Single keys (or mouse buttons) that switch to the next / previous profile, no ALT needed
+	int KEY_ID_NEXT_PROFILE = KeyNameToKeyCode(IniFile.ReadString("KeyboardMouse", "NextProfileKey", "NONE"));
+	int KEY_ID_PREV_PROFILE = KeyNameToKeyCode(IniFile.ReadString("KeyboardMouse", "PrevProfileKey", "NONE"));
+	bool NextProfileKeyWasDown = false, PrevProfileKeyWasDown = false;
+	bool ShowProfileNotification = IniFile.ReadBoolean("KeyboardMouse", "ShowProfileNotification", true);
+	int NotificationDuration = IniFile.ReadInteger("KeyboardMouse", "NotificationDuration", 1500);
+	std::string NotificationPrefix = IniFile.ReadString("KeyboardMouse", "NotificationPrefix", "Profile");
+
 	int SleepTimeOutKB = IniFile.ReadInteger("KeyboardMouse", "SleepTimeOut", 1);
 	std::string WindowTitle = IniFile.ReadString("KeyboardMouse", "ActivateOnlyInWindow", "PlayStation Plus");
 	std::string WindowTitle2 = IniFile.ReadString("KeyboardMouse", "ActivateOnlyInWindow2", "PS4 Remote Play");
@@ -498,19 +512,21 @@ int main(int argc, char **argv)
 	WIN32_FIND_DATA ffd;
 	HANDLE hFind = INVALID_HANDLE_VALUE;
 	hFind = FindFirstFile("Profiles\\*.ini", &ffd);
-	KMProfiles.push_back("Default.ini");
-	int ProfileCount = 0;
+	// Default.ini comes first, but only if it exists
+	if (GetFileAttributes("Profiles\\Default.ini") != INVALID_FILE_ATTRIBUTES)
+		KMProfiles.push_back("Default.ini");
 	if (hFind != INVALID_HANDLE_VALUE) {
 		do {
-			if (strcmp(ffd.cFileName, "Default.ini")) {
+			if (_stricmp(ffd.cFileName, "Default.ini") != 0)
 				KMProfiles.push_back(ffd.cFileName);
-				ProfileCount++;
-				if(strcmp(ffd.cFileName, DefaultProfile.c_str()) == 0)
-					ProfileIndex = ProfileCount;
-			}
 		} while (FindNextFile(hFind, &ffd) != 0);
 		FindClose(hFind);
 	}
+	if (KMProfiles.empty())
+		KMProfiles.push_back("Default.ini");
+	for (size_t i = 0; i < KMProfiles.size(); i++)
+		if (_stricmp(KMProfiles[i].c_str(), DefaultProfile.c_str()) == 0)
+			ProfileIndex = (int)i;
 
 	// Load default profile (Shaking key for Xbox)
 	LoadKMProfile(KMProfiles[ProfileIndex]);
@@ -557,6 +573,15 @@ int main(int argc, char **argv)
 
 	// Write current mode
 	MainTextUpdate();
+
+	auto NotifyProfile = [&]() {
+		if (ShowProfileNotification)
+			ProfileOverlay::Show(NotificationPrefix + ": " + ProfileDisplayName(KMProfiles[ProfileIndex]));
+	};
+	if (EmulationMode == KBMode && ShowProfileNotification) {
+		ProfileOverlay::Init(NotificationDuration);
+		NotifyProfile();
+	}
 
 	DS4_TOUCH BuffPreviousTouch[2] = { 0, 0 };
 	BuffPreviousTouch[0].bIsUpTrackingNum1 = 0x80;
@@ -897,6 +922,24 @@ int main(int argc, char **argv)
 			PSRemotePlayWindow = FindWindow(NULL, WindowTitle2.c_str());
 			bool PSRemotePlayFound = (PSRemotePlayWindow != 0) && (IsWindowVisible(PSRemotePlayWindow)) && (PSRemotePlayWindow == GetForegroundWindow());
 
+			// Switch profiles with single keys / mouse buttons (only while emulation is active)
+			bool NextProfileKeyDown = KEY_ID_NEXT_PROFILE != 0 && IsKeyPressed(KEY_ID_NEXT_PROFILE);
+			bool PrevProfileKeyDown = KEY_ID_PREV_PROFILE != 0 && IsKeyPressed(KEY_ID_PREV_PROFILE);
+			if ((ActivateInAnyWindow || PSNowFound || PSRemotePlayFound) && KMProfiles.size() > 1) {
+				int ProfileTotal = (int)KMProfiles.size();
+				int NewProfileIndex = ProfileIndex;
+				if (NextProfileKeyDown && !NextProfileKeyWasDown) NewProfileIndex = (ProfileIndex + 1) % ProfileTotal;
+				else if (PrevProfileKeyDown && !PrevProfileKeyWasDown) NewProfileIndex = (ProfileIndex + ProfileTotal - 1) % ProfileTotal;
+				if (NewProfileIndex != ProfileIndex) {
+					ProfileIndex = NewProfileIndex;
+					MainTextUpdate();
+					LoadKMProfile(KMProfiles[ProfileIndex]);
+					NotifyProfile();
+				}
+			}
+			NextProfileKeyWasDown = NextProfileKeyDown;
+			PrevProfileKeyWasDown = PrevProfileKeyDown;
+
 			if (SkipPollCount == 0 && IsKeyPressed(VK_MENU)) {
 				// Switch profiles
 				if (IsKeyPressed(VK_UP) || IsKeyPressed(VK_DOWN)) {
@@ -905,6 +948,7 @@ int main(int argc, char **argv)
 					if (IsKeyPressed(VK_DOWN)) if (ProfileIndex < KMProfiles.size() - 1) ProfileIndex++; else ProfileIndex = 0;
 					MainTextUpdate();
 					LoadKMProfile(KMProfiles[ProfileIndex]);
+					NotifyProfile();
 				}
 
 				if (IsKeyPressed('1'))
