@@ -1,7 +1,7 @@
 /*
 MIT License
 
-Copyright (c) 2017-2019 Nefarius Software Solutions e.U. and Contributors
+Copyright (c) 2017-2023 Nefarius Software Solutions e.U. and Contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -88,6 +88,16 @@ VOID FORCEINLINE XUSB_REPORT_INIT(
 {
     RtlZeroMemory(Report, sizeof(XUSB_REPORT));
 }
+
+//
+// Values set by output reports on XINPUT_GAMEPAD
+//
+typedef struct _XUSB_OUTPUT_DATA
+{
+    UCHAR LargeMotor;
+    UCHAR SmallMotor;
+    UCHAR LedNumber;
+} XUSB_OUTPUT_DATA, *PXUSB_OUTPUT_DATA;
 
 //
 // The color value (RGB) of a DualShock 4 Lightbar
@@ -200,6 +210,16 @@ VOID FORCEINLINE DS4_REPORT_INIT(
     DS4_SET_DPAD(Report, DS4_BUTTON_DPAD_NONE);
 }
 
+//
+// Values set by output reports on DualShock 4
+//
+typedef struct _DS4_OUTPUT_DATA
+{
+    UCHAR LargeMotor;
+    UCHAR SmallMotor;
+    DS4_LIGHTBAR_COLOR LightbarColor;
+} DS4_OUTPUT_DATA, *PDS4_OUTPUT_DATA;
+
 #include <pshpack1.h> // pack structs tightly
 //
 // DualShock 4 HID Touchpad structure
@@ -218,91 +238,48 @@ typedef struct _DS4_TOUCH
 //
 // DualShock 4 v1 complete HID Input report
 //
-//typedef struct _DS4_REPORT_EX
-//{
-//	union
-//	{
-//		struct
-//		{
-//			BYTE bThumbLX;
-//			BYTE bThumbLY;
-//			BYTE bThumbRX;
-//			BYTE bThumbRY;
-//			USHORT wButtons;
-//			BYTE bSpecial;
-//			BYTE bTriggerL;
-//			BYTE bTriggerR;
-//			USHORT wTimestamp;
-//			BYTE bBatteryLvl;
-//			SHORT wGyroX;
-//			SHORT wGyroY;
-//			SHORT wGyroZ;
-//			SHORT wAccelX;
-//			SHORT wAccelY;
-//			SHORT wAccelZ;
-//			BYTE _bUnknown1[5];
-//			BYTE bBatteryLvlSpecial;
-//			// really should have a enum to show everything that this can represent (USB charging, battery level; EXT, headset, microphone connected)
-//			BYTE _bUnknown2[2];
-//			BYTE bTouchPacketsN; // 0x00 to 0x03 (USB max)
-//			DS4_TOUCH sCurrentTouch;
-//			DS4_TOUCH sPreviousTouch[2];
-//		} Report;
-//
-//		UCHAR ReportBuffer[63];
-//	};
-//} DS4_REPORT_EX, *PDS4_REPORT_EX;
-
 typedef struct _DS4_REPORT_EX
 {
-	BYTE bThumbLX;
-	BYTE bThumbLY;
-	BYTE bThumbRX;
-	BYTE bThumbRY;
-	USHORT wButtons;
-	BYTE bSpecial;
-	BYTE bTriggerL;
-	BYTE bTriggerR;
-	USHORT wTimestamp;
-	BYTE bBatteryLvl;
-	SHORT wGyroX;
-	SHORT wGyroY;
-	SHORT wGyroZ;
-	SHORT wAccelX;
-	SHORT wAccelY;
-	SHORT wAccelZ;
-	BYTE _bUnknown1[5];
-	BYTE bBatteryLvlSpecial;
-	// really should have a enum to show everything that this can represent (USB charging, battery level; EXT, headset, microphone connected)
-	BYTE _bUnknown2[2];
-	BYTE bTouchPacketsN; // 0x00 to 0x03 (USB max)
-	DS4_TOUCH sCurrentTouch;
-	DS4_TOUCH sPreviousTouch[2];
-	BYTE Unk;
-	BYTE _bUnknown3[2];
+	union
+	{
+		struct
+		{
+			BYTE bThumbLX;
+			BYTE bThumbLY;
+			BYTE bThumbRX;
+			BYTE bThumbRY;
+			USHORT wButtons;
+			BYTE bSpecial;
+			BYTE bTriggerL;
+			BYTE bTriggerR;
+			USHORT wTimestamp;
+			BYTE bBatteryLvl;
+			SHORT wGyroX;
+			SHORT wGyroY;
+			SHORT wGyroZ;
+			SHORT wAccelX;
+			SHORT wAccelY;
+			SHORT wAccelZ;
+			BYTE _bUnknown1[5];
+			BYTE bBatteryLvlSpecial;
+			// really should have a enum to show everything that this can represent (USB charging, battery level; EXT, headset, microphone connected)
+			BYTE _bUnknown2[2];
+			BYTE bTouchPacketsN; // 0x00 to 0x03 (USB max)
+			DS4_TOUCH sCurrentTouch;
+			DS4_TOUCH sPreviousTouch[2];
+		} Report;
+
+		UCHAR ReportBuffer[63];
+	};
 } DS4_REPORT_EX, *PDS4_REPORT_EX;
 
-VOID FORCEINLINE DS4_SET_DPAD_EX(
-	_Out_ PDS4_REPORT_EX Report,
-	_In_ DS4_DPAD_DIRECTIONS Dpad
-)
+typedef struct _DS4_OUTPUT_BUFFER
 {
-	Report->wButtons &= ~0xF;
-	Report->wButtons |= (USHORT)Dpad;
-}
-
-VOID FORCEINLINE DS4_REPORT_INIT_EX(
-	_Out_ PDS4_REPORT_EX Report
-)
-{
-	RtlZeroMemory(Report, sizeof(DS4_REPORT_EX));
-
-	Report->bThumbLX = 0x80;
-	Report->bThumbLY = 0x80;
-	Report->bThumbRX = 0x80;
-	Report->bThumbRY = 0x80;
-
-	DS4_SET_DPAD_EX(Report, DS4_BUTTON_DPAD_NONE);
-}
+	//
+	// The output report buffer
+	// 
+	_Out_ UCHAR Buffer[64];
+	
+} DS4_OUTPUT_BUFFER, *PDS4_OUTPUT_BUFFER;
 
 #include <poppack.h>
