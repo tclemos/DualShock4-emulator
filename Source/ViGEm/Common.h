@@ -306,3 +306,26 @@ VOID FORCEINLINE DS4_REPORT_INIT_EX(
 }
 
 #include <poppack.h>
+
+//
+// Types used by newer ViGEmClient builds (taken from ViGEm/ViGEmClient master).
+// Kept separate so the custom DS4_REPORT_EX above stays unchanged.
+//
+typedef struct _XUSB_OUTPUT_DATA
+{
+    UCHAR LargeMotor;
+    UCHAR SmallMotor;
+    UCHAR LedNumber;
+} XUSB_OUTPUT_DATA, *PXUSB_OUTPUT_DATA;
+
+typedef struct _DS4_OUTPUT_DATA
+{
+    UCHAR LargeMotor;
+    UCHAR SmallMotor;
+    DS4_LIGHTBAR_COLOR LightbarColor;
+} DS4_OUTPUT_DATA, *PDS4_OUTPUT_DATA;
+
+typedef struct _DS4_OUTPUT_BUFFER
+{
+    UCHAR Buffer[64];
+} DS4_OUTPUT_BUFFER, *PDS4_OUTPUT_BUFFER;

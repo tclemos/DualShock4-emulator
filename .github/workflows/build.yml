@@ -1,0 +1,71 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The bundled ViGEmClient.lib was built with an older compiler and can't be
+      # linked by the current one, so rebuild it from the matching source revision.
+      - uses: actions/checkout@v4
+        with:
+          repository: ViGEm/ViGEmClient
+          ref: b66d02d57e32cc8595369c53418b843e958649b4
+          path: vigemclient
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Build ViGEmClient (static, Release x64)
+        run: >
+          msbuild vigemclient\ViGEmClient.sln
+          /p:Configuration=Release_LIB /p:Platform=x64
+          /p:PlatformToolset=v143 /p:WindowsTargetPlatformVersion=10.0
+          /m /nologo /verbosity:minimal
+
+      - name: Use rebuilt ViGEmClient.lib
+        shell: pwsh
+        run: |
+          $lib = Get-ChildItem -Path vigemclient -Recurse -Filter ViGEmClient.lib | Where-Object { $_.FullName -match 'release' -and $_.FullName -match 'x64' } | Select-Object -First 1
+          if (-not $lib) { throw "ViGEmClient.lib not found" }
+          Copy-Item $lib.FullName Source\ViGEm\lib\x64\ViGEmClient.lib -Force
+
+      - name: Build DS4Emulator (Release x64)
+        run: >
+          msbuild Source\DS4Emulator.vcxproj
+          /p:Configuration=Release /p:Platform=x64
+          /p:PlatformToolset=v143 /p:WindowsTargetPlatformVersion=10.0
+          /m /nologo /verbosity:minimal
+
+      - name: Collect files
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path Source -Recurse -Filter DS4Emulator.exe | Select-Object -First 1
+          if (-not $exe) { throw "DS4Emulator.exe not found" }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item $exe.FullName dist\
+          Copy-Item README.md dist\
+          Compress-Archive -Path dist\* -DestinationPath DS4Emulator-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DS4Emulator-x64
+          path: dist\
+
+      # Publish a release for every push to the default branch
+      - name: Create release
+        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "custom-${{ github.run_number }}"
+          gh release create $tag DS4Emulator-x64.zip --target ${{ github.sha }} --title "DS4Emulator custom build ${{ github.run_number }}" --notes "Automatic build of ${{ github.sha }}"
