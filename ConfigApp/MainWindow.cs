@@ -315,7 +315,7 @@ namespace DS4EmulatorConfig
 
         private string DefaultProfile => _cfg.Get(KM, "DefaultProfile", "Default.ini");
 
-        private bool IsActive(string file) => _engine.IsRunning && _activeProfile != null &&
+        private bool IsActiveProfile(string file) => _engine.IsRunning && _activeProfile != null &&
             string.Equals(_activeProfile, DisplayName(file), StringComparison.OrdinalIgnoreCase);
 
         private string EnsureSelectedProfile()
@@ -543,7 +543,7 @@ namespace DS4EmulatorConfig
         private Border ProfileCard(string file, bool compact)
         {
             bool selected = !compact && file.Equals(_selectedProfile, StringComparison.OrdinalIgnoreCase);
-            bool active = IsActive(file);
+            bool active = IsActiveProfile(file);
             bool isDefault = file.Equals(DefaultProfile, StringComparison.OrdinalIgnoreCase);
             var sp = new StackPanel();
             var top = new DockPanel();
@@ -615,7 +615,7 @@ namespace DS4EmulatorConfig
             foreach (var f in ProfileFiles())
             {
                 bool sel = f.Equals(file, StringComparison.OrdinalIgnoreCase);
-                var b = new Button { Content = DisplayName(f) + (IsActive(f) ? "  ●" : ""), Margin = new Thickness(0, 0, 8, 8) };
+                var b = new Button { Content = DisplayName(f) + (IsActiveProfile(f) ? "  ●" : ""), Margin = new Thickness(0, 0, 8, 8) };
                 if (sel) b.Style = S("Primary");
                 b.Click += (s, e) => { _selectedProfile = f; Refresh(); };
                 pills.Children.Add(b);
@@ -896,7 +896,7 @@ namespace DS4EmulatorConfig
                 var d = new StackPanel();
                 var top = new DockPanel();
                 var badges = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
-                if (IsActive(sel)) badges.Children.Add(Badge("Ativo", R("Good"), R("GoodSoft")));
+                if (IsActiveProfile(sel)) badges.Children.Add(Badge("Ativo", R("Good"), R("GoodSoft")));
                 DockPanel.SetDock(badges, Dock.Right);
                 top.Children.Add(badges);
                 top.Children.Add(new TextBlock { Text = DisplayName(sel), FontSize = 17, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
