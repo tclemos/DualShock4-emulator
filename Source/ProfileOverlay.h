@@ -146,6 +146,10 @@ inline void Init(UINT durationMs) {
 	WaitForSingleObject(g_ready, 2000);
 }
 
+inline void SetDuration(UINT durationMs) {
+	g_durationMs = durationMs > 0 ? durationMs : 1500;
+}
+
 inline void Show(const std::string &text) {
 	if (g_hwnd == NULL) return;
 	{

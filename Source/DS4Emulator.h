@@ -217,7 +217,6 @@ int KeyNameToKeyCode(std::string KeyName) {
 	else if (KeyName == "PAUSE") return VK_PAUSE;
 	else if (KeyName == "INSERT") return VK_INSERT;
 	else if (KeyName == "HOME") return VK_HOME;
-	else if (KeyName == "PAGE-UP") return VK_NEXT;
 	else if (KeyName == "DELETE") return VK_DELETE;
 	else if (KeyName == "END") return VK_END;
 	else if (KeyName == "PAGE-UP") return VK_PRIOR;

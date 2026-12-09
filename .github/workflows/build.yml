@@ -45,11 +45,19 @@ jobs:
           /p:PlatformToolset=v143 /p:WindowsTargetPlatformVersion=10.0
           /m /nologo /verbosity:minimal
 
+      # The UI app embeds the native engine built above, so the release is a single DS4Emulator.exe
+      - name: Build DS4Emulator app (WPF, embeds the engine)
+        shell: pwsh
+        run: |
+          $engine = Get-ChildItem -Path Source -Recurse -Filter DS4Emulator.exe | Select-Object -First 1
+          if (-not $engine) { throw "native DS4Emulator.exe not found" }
+          dotnet build ConfigApp\DS4EmulatorConfig.csproj -c Release --nologo "-p:EngineExe=$($engine.FullName)"
+          if ($LASTEXITCODE -ne 0) { throw "app build failed" }
+
       - name: Collect files
         shell: pwsh
         run: |
-          $exe = Get-ChildItem -Path Source -Recurse -Filter DS4Emulator.exe | Select-Object -First 1
-          if (-not $exe) { throw "DS4Emulator.exe not found" }
+          $exe = Get-Item ConfigApp\bin\Release\net48\DS4Emulator.exe
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item $exe.FullName dist\
           Copy-Item README.md dist\
