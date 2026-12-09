@@ -615,6 +615,7 @@ int main(int argc, char **argv)
 	while ( !(IsKeyPressed(VK_LMENU) && IsKeyPressed(VK_ESCAPE) ) )
 	{
 		DS4_REPORT_INIT_EX(&report);
+		bool KMKeysAllowed = true; // in keyboard mode, only read keys while emulation is active
 
 		ResetTouchData(Touch1);
 		ResetTouchData(Touch2); 
@@ -941,6 +942,8 @@ int main(int argc, char **argv)
 			PSRemotePlayWindow = FindWindow(NULL, WindowTitle2.c_str());
 			bool PSRemotePlayFound = (PSRemotePlayWindow != 0) && (IsWindowVisible(PSRemotePlayWindow)) && (PSRemotePlayWindow == GetForegroundWindow());
 
+			KMKeysAllowed = ActivateInAnyWindow || PSNowFound || PSRemotePlayFound;
+
 			if (HideCursorWhenActive && !CursorHidden) {
 				bool WantCursorHidden = (ActivateInAnyWindow || PSNowFound || PSRemotePlayFound) && CenteringEnable;
 				if (WantCursorHidden && !AutoCursorHidden) {
@@ -1171,25 +1174,25 @@ int main(int argc, char **argv)
 		// Any mode
 		// Touchpad, Finger 1
 		// Left
-		if (IsKeyPressed(KEY_ID_TOUCHPAD_FIRST_LEFT)) {
+		if ((KMKeysAllowed && IsKeyPressed(KEY_ID_TOUCHPAD_FIRST_LEFT))) {
 			Touch1.X = TouchLeftMode(Touch1.LeftMode);
 			Touch1.Y = TouchTopMode(Touch1.TopMode);
 			if (Touch1.SkipPollLeft == 0) { if (Touch1.LeftMode > 0) --Touch1.LeftMode; Touch1.SkipPollLeft = 10; }
 		}
 		// Right
-		if (IsKeyPressed(KEY_ID_TOUCHPAD_FIRST_RIGHT)) {
+		if ((KMKeysAllowed && IsKeyPressed(KEY_ID_TOUCHPAD_FIRST_RIGHT))) {
 			Touch1.X = TouchLeftMode(Touch1.LeftMode);
 			Touch1.Y = TouchTopMode(Touch1.TopMode);
 			if (Touch1.SkipPollLeft == 0) { if (Touch1.LeftMode < TOUCH_LEFT_MODE_MAX) ++Touch1.LeftMode; Touch1.SkipPollLeft = 10; }
 		}
 		// Up
-		if (IsKeyPressed(KEY_ID_TOUCHPAD_FIRST_UP)) {
+		if ((KMKeysAllowed && IsKeyPressed(KEY_ID_TOUCHPAD_FIRST_UP))) {
 			Touch1.X = TouchLeftMode(Touch1.LeftMode);
 			Touch1.Y = TouchTopMode(Touch1.TopMode);
 			if (Touch1.SkipPollTop == 0) { if (Touch1.TopMode > 0) --Touch1.TopMode; Touch1.SkipPollTop = SkipPollTimeOut; }
 		}
 		// Down
-		if (IsKeyPressed(KEY_ID_TOUCHPAD_FIRST_DOWN)) {
+		if ((KMKeysAllowed && IsKeyPressed(KEY_ID_TOUCHPAD_FIRST_DOWN))) {
 			Touch1.X = TouchLeftMode(Touch1.LeftMode);
 			Touch1.Y = TouchTopMode(Touch1.TopMode);
 			if (Touch1.SkipPollTop == 0) { if (Touch1.TopMode < TOUCH_TOP_MODE_MAX) ++Touch1.TopMode; Touch1.SkipPollTop = SkipPollTimeOut; }
@@ -1198,25 +1201,25 @@ int main(int argc, char **argv)
 
 		// Finger 2
 		// Left
-		if (IsKeyPressed(KEY_ID_TOUCHPAD_SECOND_LEFT)) {
+		if ((KMKeysAllowed && IsKeyPressed(KEY_ID_TOUCHPAD_SECOND_LEFT))) {
 			Touch2.X = TouchLeftMode(Touch2.LeftMode);
 			Touch2.Y = TouchTopMode(Touch2.TopMode);
 			if (Touch2.SkipPollLeft == 0) { if (Touch2.LeftMode > 0) --Touch2.LeftMode; Touch2.SkipPollLeft = 10; }
 		}
 		// Right
-		if (IsKeyPressed(KEY_ID_TOUCHPAD_SECOND_RIGHT)) {
+		if ((KMKeysAllowed && IsKeyPressed(KEY_ID_TOUCHPAD_SECOND_RIGHT))) {
 			Touch2.X = TouchLeftMode(Touch2.LeftMode);
 			Touch2.Y = TouchTopMode(Touch2.TopMode);
 			if (Touch2.SkipPollLeft == 0) { if (Touch2.LeftMode < TOUCH_LEFT_MODE_MAX) ++Touch2.LeftMode; Touch2.SkipPollLeft = 10; }
 		}
 		// Up
-		if (IsKeyPressed(KEY_ID_TOUCHPAD_SECOND_UP)) {
+		if ((KMKeysAllowed && IsKeyPressed(KEY_ID_TOUCHPAD_SECOND_UP))) {
 			Touch2.X = TouchLeftMode(Touch2.LeftMode);
 			Touch2.Y = TouchTopMode(Touch2.TopMode);
 			if (Touch2.SkipPollTop == 0) { if (Touch2.TopMode > 0) --Touch2.TopMode; Touch2.SkipPollTop = SkipPollTimeOut; }
 		}
 		// Down
-		if (IsKeyPressed(KEY_ID_TOUCHPAD_SECOND_DOWN)) {
+		if ((KMKeysAllowed && IsKeyPressed(KEY_ID_TOUCHPAD_SECOND_DOWN))) {
 			Touch2.X = TouchLeftMode(Touch2.LeftMode);
 			Touch2.Y = TouchTopMode(Touch2.TopMode);
 			if (Touch2.SkipPollTop == 0) { if (Touch2.TopMode < TOUCH_TOP_MODE_MAX) ++Touch2.TopMode; Touch2.SkipPollTop = SkipPollTimeOut; }
@@ -1229,19 +1232,19 @@ int main(int argc, char **argv)
 		if (TouchpadSwipeRight) { TouchpadSwipeRight = false; Touch1.X = 1719; Touch1.Y = 471; }
 
 		// Swipes
-		if (TouchpadSwipeUp == false && IsKeyPressed(KEY_ID_TOUCHPAD_SWIPE_UP)) { Touch1.X = 960; Touch1.Y = 841; TouchpadSwipeUp = true; }
-		if (TouchpadSwipeDown == false && IsKeyPressed(KEY_ID_TOUCHPAD_SWIPE_DOWN)) { Touch1.X = 960; Touch1.Y = 100; TouchpadSwipeDown = true; }
-		if (TouchpadSwipeLeft == false && IsKeyPressed(KEY_ID_TOUCHPAD_SWIPE_LEFT)) { Touch1.X = 1719; Touch1.Y = 471; TouchpadSwipeLeft = true; }
-		if (TouchpadSwipeRight == false && IsKeyPressed(KEY_ID_TOUCHPAD_SWIPE_RIGHT)) { Touch1.X = 200; Touch1.Y = 471; TouchpadSwipeRight = true; }
+		if (TouchpadSwipeUp == false && (KMKeysAllowed && IsKeyPressed(KEY_ID_TOUCHPAD_SWIPE_UP))) { Touch1.X = 960; Touch1.Y = 841; TouchpadSwipeUp = true; }
+		if (TouchpadSwipeDown == false && (KMKeysAllowed && IsKeyPressed(KEY_ID_TOUCHPAD_SWIPE_DOWN))) { Touch1.X = 960; Touch1.Y = 100; TouchpadSwipeDown = true; }
+		if (TouchpadSwipeLeft == false && (KMKeysAllowed && IsKeyPressed(KEY_ID_TOUCHPAD_SWIPE_LEFT))) { Touch1.X = 1719; Touch1.Y = 471; TouchpadSwipeLeft = true; }
+		if (TouchpadSwipeRight == false && (KMKeysAllowed && IsKeyPressed(KEY_ID_TOUCHPAD_SWIPE_RIGHT))) { Touch1.X = 200; Touch1.Y = 471; TouchpadSwipeRight = true; }
 
 		// Motion shaking
-		if (IsKeyPressed(KEY_ID_MOTION_SHAKING)) MotionShaking = true;
-		if (IsKeyPressed(KEY_ID_MOTION_Y_ADD)) MotionYAdd = true;
-		if (IsKeyPressed(KEY_ID_MOTION_Y_SUB)) MotionYSub = true;
-		if (IsKeyPressed(KEY_ID_MOTION_X_SUB)) MotionXAdd = true;
-		if (IsKeyPressed(KEY_ID_MOTION_X_ADD)) MotionXSub = true;
-		if (IsKeyPressed(KEY_ID_MOTION_Z_ADD)) MotionZAdd = true;
-		if (IsKeyPressed(KEY_ID_MOTION_Z_SUB)) MotionZSub = true;
+		if ((KMKeysAllowed && IsKeyPressed(KEY_ID_MOTION_SHAKING))) MotionShaking = true;
+		if ((KMKeysAllowed && IsKeyPressed(KEY_ID_MOTION_Y_ADD))) MotionYAdd = true;
+		if ((KMKeysAllowed && IsKeyPressed(KEY_ID_MOTION_Y_SUB))) MotionYSub = true;
+		if ((KMKeysAllowed && IsKeyPressed(KEY_ID_MOTION_X_SUB))) MotionXAdd = true;
+		if ((KMKeysAllowed && IsKeyPressed(KEY_ID_MOTION_X_ADD))) MotionXSub = true;
+		if ((KMKeysAllowed && IsKeyPressed(KEY_ID_MOTION_Z_ADD))) MotionZAdd = true;
+		if ((KMKeysAllowed && IsKeyPressed(KEY_ID_MOTION_Z_SUB))) MotionZSub = true;
 
 		// состояние пальцев сейчас
 		Touch1.IsChanged = (Touch1.X | Touch1.Y) != 0;
