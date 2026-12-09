@@ -176,6 +176,7 @@
   <ItemGroup>
     <ClInclude Include="DS4Emulator.h" />
     <ClInclude Include="ProfileOverlay.h" />
+    <ClInclude Include="MouseInput.h" />
     <ClInclude Include="resource.h" />
   </ItemGroup>
   <ItemGroup>

@@ -55,7 +55,7 @@ namespace DS4EmulatorConfig
             _cfg = new IniDocument(_cfgPath);
 
             Title = "DS4 Emulator";
-            Width = 1220; Height = 800; MinWidth = 1000; MinHeight = 640;
+            Width = 1100; Height = 800; MinWidth = 700; MinHeight = 560;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Background = R("Bg");
             FontFamily = new FontFamily("Segoe UI");
@@ -91,7 +91,7 @@ namespace DS4EmulatorConfig
         private UIElement BuildShell()
         {
             var root = new Grid();
-            root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(232) });
+            root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200) });
             root.ColumnDefinitions.Add(new ColumnDefinition());
 
             var side = new DockPanel { Background = R("Sidebar") };
@@ -108,7 +108,7 @@ namespace DS4EmulatorConfig
             {
                 Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
                 Children = { new TextBlock { Text = "DS4 Emulator", FontSize = 15, FontWeight = FontWeights.SemiBold },
-                             new TextBlock { Text = "Teclado e mouse → DualShock 4", FontSize = 11, Foreground = R("Muted") } }
+                             new TextBlock { Text = "Teclado e mouse → DS4", FontSize = 11, Foreground = R("Muted") } }
             });
             DockPanel.SetDock(brand, Dock.Top);
             side.Children.Add(brand);
@@ -215,7 +215,7 @@ namespace DS4EmulatorConfig
 
         private FrameworkElement Page(string title, string subtitle, UIElement body, UIElement actions = null, bool scroll = true)
         {
-            var dp = new DockPanel { Margin = new Thickness(32, 24, 32, 24) };
+            var dp = new DockPanel { Margin = new Thickness(24, 20, 24, 20) };
             var header = new DockPanel { Margin = new Thickness(0, 0, 0, 18) };
             if (actions != null) { DockPanel.SetDock(actions, Dock.Right); header.Children.Add(actions); }
             header.Children.Add(new StackPanel
@@ -504,7 +504,7 @@ namespace DS4EmulatorConfig
             DockPanel.SetDock(keysHint, Dock.Right);
             profHead.Children.Add(keysHint);
             profHead.Children.Add(new TextBlock { Text = "Perfil de controle", FontSize = 14, FontWeight = FontWeights.SemiBold });
-            var cards = new UniformGrid { Columns = 3 };
+            var cards = new WrapPanel();
             foreach (var f in ProfileFiles()) cards.Children.Add(ProfileCard(f, compact: true));
             body.Children.Add(Card(new StackPanel { Children = { profHead, cards } }));
 
@@ -561,7 +561,7 @@ namespace DS4EmulatorConfig
                 Background = selected || active && compact ? R("AccentSoft") : R("Input"),
                 BorderBrush = selected || active && compact ? R("Accent") : R("Border"),
                 BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 12, 14, 12),
-                Margin = new Thickness(0, 0, 10, 10), Cursor = Cursors.Hand, Child = sp
+                Margin = new Thickness(0, 0, 10, 10), Cursor = Cursors.Hand, Child = sp, Width = 220
             };
             card.MouseLeftButtonDown += (s, e) =>
             {
@@ -727,46 +727,77 @@ namespace DS4EmulatorConfig
 
         private void DrawController(Canvas c)
         {
-            var g = new LinearGradientBrush(Color.FromRgb(0x2A, 0x2A, 0x36), Color.FromRgb(0x18, 0x18, 0x20), 90);
-            var stroke = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x4A));
-            void Add(Shape s, double x, double y) { Canvas.SetLeft(s, OX + x); Canvas.SetTop(s, OY + y); c.Children.Add(s); }
-            Rectangle RR(double w, double h, double r, Brush fill) => new Rectangle { Width = w, Height = h, RadiusX = r, RadiusY = r, Fill = fill, Stroke = stroke, StrokeThickness = 1 };
-            Ellipse Circ(double d, Brush fill) => new Ellipse { Width = d, Height = d, Fill = fill, Stroke = stroke, StrokeThickness = 1 };
+            Color C(byte r, byte g, byte b, byte a = 255) => Color.FromArgb(a, r, g, b);
+            void Add(UIElement s, double x, double y) { Canvas.SetLeft(s, OX + x); Canvas.SetTop(s, OY + y); c.Children.Add(s); }
+            var edge = new SolidColorBrush(C(0x3C, 0x3C, 0x4C));
+            Brush Vert(Color top, Color bottom) => new LinearGradientBrush(top, bottom, 90);
+            Rectangle RR(double w, double h, double r, Brush fill, Brush stroke = null) =>
+                new Rectangle { Width = w, Height = h, RadiusX = r, RadiusY = r, Fill = fill, Stroke = stroke ?? edge, StrokeThickness = 1 };
+            Ellipse Circ(double d, Brush fill, Brush stroke = null, double t = 1) =>
+                new Ellipse { Width = d, Height = d, Fill = fill, Stroke = stroke ?? edge, StrokeThickness = t };
 
-            // shoulders
-            Add(RR(70, 22, 8, g), 125, 32); Add(RR(70, 22, 8, g), 405, 32);
-            Add(RR(90, 18, 8, g), 95, 52); Add(RR(90, 18, 8, g), 415, 52);
-
-            var body = new System.Windows.Shapes.Path
+            // soft glow under the controller
+            var glow = new Ellipse
             {
-                Data = Geometry.Parse("M 150,60 C 190,42 410,42 450,60 C 520,70 560,110 580,200 C 600,290 585,330 545,335 C 505,340 480,300 455,262 C 440,242 420,234 400,234 L 200,234 C 180,234 160,242 145,262 C 120,300 95,340 55,335 C 15,330 0,290 20,200 C 40,110 80,70 150,60 Z"),
-                Fill = g, Stroke = stroke, StrokeThickness = 1.5
+                Width = 560, Height = 120,
+                Fill = new RadialGradientBrush(C(0x8B, 0x5C, 0xF6, 0x40), C(0x8B, 0x5C, 0xF6, 0x00))
             };
-            Add(body, 0, 0);
+            Add(glow, 20, 270);
 
-            Add(RR(140, 78, 10, new SolidColorBrush(Color.FromRgb(0x1C, 0x1C, 0x25))), 230, 62);
-            Add(RR(12, 24, 5, R("Input")), 199, 76); Add(RR(12, 24, 5, R("Input")), 389, 76);
+            // shoulders (behind the body)
+            Add(RR(78, 26, 10, Vert(C(0x34, 0x34, 0x42), C(0x1A, 0x1A, 0x22))), 121, 30);
+            Add(RR(78, 26, 10, Vert(C(0x34, 0x34, 0x42), C(0x1A, 0x1A, 0x22))), 401, 30);
+            Add(RR(96, 20, 9, Vert(C(0x2E, 0x2E, 0x3A), C(0x1C, 0x1C, 0x24))), 92, 52);
+            Add(RR(96, 20, 9, Vert(C(0x2E, 0x2E, 0x3A), C(0x1C, 0x1C, 0x24))), 412, 52);
 
-            // d-pad
-            var dp = new SolidColorBrush(Color.FromRgb(0x22, 0x22, 0x2C));
-            Add(RR(24, 68, 4, dp), 113, 96); Add(RR(68, 24, 4, dp), 91, 118);
-
-            // face buttons
-            var face = new SolidColorBrush(Color.FromRgb(0x22, 0x22, 0x2C));
-            foreach (var (x, y, sym) in new[] { (475.0, 106.0, "△"), (450.0, 130.0, "□"), (500.0, 130.0, "○"), (475.0, 154.0, "✕") })
+            const string bodyData = "M 150,60 C 190,42 410,42 450,60 C 520,70 560,110 580,200 C 600,290 585,330 545,335 C 505,340 480,300 455,262 C 440,242 420,234 400,234 L 200,234 C 180,234 160,242 145,262 C 120,300 95,340 55,335 C 15,330 0,290 20,200 C 40,110 80,70 150,60 Z";
+            var bodyFill = new LinearGradientBrush
             {
-                Add(Circ(26, face), x - 13, y - 13);
-                var t = new TextBlock { Text = sym, Foreground = R("AccentText"), FontSize = 13, Width = 26, TextAlignment = TextAlignment.Center };
-                Canvas.SetLeft(t, OX + x - 13); Canvas.SetTop(t, OY + y - 10); c.Children.Add(t);
-            }
+                StartPoint = new Point(0.5, 0), EndPoint = new Point(0.5, 1),
+                GradientStops = { new GradientStop(C(0x2C, 0x2C, 0x38), 0), new GradientStop(C(0x1B, 0x1B, 0x23), 0.45), new GradientStop(C(0x11, 0x11, 0x16), 1) }
+            };
+            Add(new System.Windows.Shapes.Path { Data = Geometry.Parse(bodyData), Fill = bodyFill, Stroke = edge, StrokeThickness = 1.5 }, 0, 0);
+            // top sheen
+            Add(new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse(bodyData),
+                Fill = new RadialGradientBrush(C(0xFF, 0xFF, 0xFF, 0x16), C(0xFF, 0xFF, 0xFF, 0x00)) { Center = new Point(0.5, 0.1), GradientOrigin = new Point(0.5, 0.05), RadiusX = 0.6, RadiusY = 0.5 }
+            }, 0, 0);
+            // accent light strips along the touchpad
+            Add(RR(3, 66, 1.5, new SolidColorBrush(C(0xA7, 0x8B, 0xFA, 0xC0)), Brushes.Transparent), 224, 68);
+            Add(RR(3, 66, 1.5, new SolidColorBrush(C(0xA7, 0x8B, 0xFA, 0xC0)), Brushes.Transparent), 373, 68);
 
-            // sticks + PS
+            // touchpad
+            Add(RR(140, 80, 12, Vert(C(0x24, 0x24, 0x2E), C(0x15, 0x15, 0x1B))), 230, 61);
+            // share / options
+            Add(RR(10, 24, 5, Vert(C(0x3A, 0x3A, 0x48), C(0x22, 0x22, 0x2C))), 200, 76);
+            Add(RR(10, 24, 5, Vert(C(0x3A, 0x3A, 0x48), C(0x22, 0x22, 0x2C))), 390, 76);
+
+            // d-pad: four separate arrows
+            var key = Vert(C(0x30, 0x30, 0x3C), C(0x1C, 0x1C, 0x24));
+            Add(RR(22, 26, 5, key), 114, 95); Add(RR(22, 26, 5, key), 114, 141);
+            Add(RR(26, 22, 5, key), 89, 119); Add(RR(26, 22, 5, key), 135, 119);
+
+            // face buttons with drawn symbols
+            var faceFill = Vert(C(0x2C, 0x2C, 0x38), C(0x18, 0x18, 0x20));
+            var sym = new SolidColorBrush(C(0xC4, 0xB5, 0xFD));
+            foreach (var (x, y) in new[] { (475.0, 106.0), (450.0, 130.0), (500.0, 130.0), (475.0, 154.0) })
+                Add(Circ(28, faceFill), x - 14, y - 14);
+            Add(new Polygon { Points = new PointCollection { new Point(475, 99), new Point(482, 111), new Point(468, 111) }, Stroke = sym, StrokeThickness = 1.6 }, 0, 0);
+            Add(new Rectangle { Width = 11, Height = 11, Stroke = sym, StrokeThickness = 1.6 }, 444.5, 124.5);
+            Add(new Ellipse { Width = 12, Height = 12, Stroke = sym, StrokeThickness = 1.6 }, 494, 124);
+            Add(new Line { X1 = 470, Y1 = 149, X2 = 480, Y2 = 159, Stroke = sym, StrokeThickness = 1.6 }, 0, 0);
+            Add(new Line { X1 = 480, Y1 = 149, X2 = 470, Y2 = 159, Stroke = sym, StrokeThickness = 1.6 }, 0, 0);
+
+            // sticks
             foreach (var x in new[] { 225.0, 375.0 })
             {
-                Add(Circ(64, new SolidColorBrush(Color.FromRgb(0x14, 0x14, 0x1A))), x - 32, 163);
-                Add(Circ(44, new SolidColorBrush(Color.FromRgb(0x2C, 0x2C, 0x38))), x - 22, 173);
+                Add(Circ(68, new SolidColorBrush(C(0x0C, 0x0C, 0x10)), edge), x - 34, 161);
+                Add(Circ(50, new RadialGradientBrush(C(0x3A, 0x3A, 0x48), C(0x1E, 0x1E, 0x27)) { GradientOrigin = new Point(0.4, 0.35) }, new SolidColorBrush(C(0x4A, 0x4A, 0x5C))), x - 25, 170);
+                Add(Circ(34, Vert(C(0x22, 0x22, 0x2C), C(0x2E, 0x2E, 0x3A)), Brushes.Transparent), x - 17, 178);
             }
-            Add(Circ(20, R("Input")), 290, 195);
+            // home button
+            Add(Circ(22, new RadialGradientBrush(C(0x3A, 0x3A, 0x48), C(0x1E, 0x1E, 0x27))), 289, 194);
         }
 
         // ───────────────────────────── settings ─────────────────────────────
@@ -829,11 +860,16 @@ namespace DS4EmulatorConfig
                         QueueSave();
                         if (slider != null && !syncing) { syncing = true; slider.Value = d; syncing = false; }
                     };
-                    if (f.Key == "SensX" || f.Key == "SensY")
+                    var ranges = new Dictionary<string, (double Min, double Max, double Step)>
+                    {
+                        ["SensX"] = (0.5, 100, 0.5), ["SensY"] = (0.5, 100, 0.5),
+                        ["MouseSmoothing"] = (0, 60, 1), ["DeadZone"] = (0, 60, 1),
+                    };
+                    if (ranges.TryGetValue(f.Key, out var rg))
                     {
                         double.TryParse(value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double cur);
-                        slider = new Slider { Minimum = 1, Maximum = 60, Width = 220, Value = cur, IsSnapToTickEnabled = true, TickFrequency = 1, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
-                        slider.ValueChanged += (s, e) => { if (syncing) return; syncing = true; tb.Text = ((int)slider.Value).ToString(CultureInfo.InvariantCulture); syncing = false; };
+                        slider = new Slider { Minimum = rg.Min, Maximum = rg.Max, Width = 200, Value = cur, IsSnapToTickEnabled = true, TickFrequency = rg.Step, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+                        slider.ValueChanged += (s, e) => { if (syncing) return; syncing = true; tb.Text = slider.Value.ToString("0.##", CultureInfo.InvariantCulture); syncing = false; };
                         return new StackPanel { Orientation = Orientation.Horizontal, Children = { slider, tb } };
                     }
                     return tb;
@@ -883,10 +919,13 @@ namespace DS4EmulatorConfig
         {
             string sel = EnsureSelectedProfile();
             var grid = new Grid();
+            var col2 = new ColumnDefinition { Width = new GridLength(300) };
             grid.ColumnDefinitions.Add(new ColumnDefinition());
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320) });
+            grid.ColumnDefinitions.Add(col2);
+            grid.RowDefinitions.Add(new RowDefinition());
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            var cards = new UniformGrid { Columns = 2, VerticalAlignment = VerticalAlignment.Top };
+            var cards = new WrapPanel { VerticalAlignment = VerticalAlignment.Top };
             foreach (var f in ProfileFiles()) cards.Children.Add(ProfileCard(f, compact: false));
             var left = new ScrollViewer { Content = cards, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 0, 14, 0) };
             grid.Children.Add(left);
@@ -941,6 +980,16 @@ namespace DS4EmulatorConfig
                 panel.VerticalAlignment = VerticalAlignment.Top;
                 Grid.SetColumn(panel, 1);
                 grid.Children.Add(panel);
+                // narrow window (e.g. snapped to half a screen): details go below the cards
+                grid.SizeChanged += (s, e) =>
+                {
+                    bool narrow = grid.ActualWidth < 640;
+                    col2.Width = narrow ? new GridLength(0) : new GridLength(300);
+                    Grid.SetColumn(panel, narrow ? 0 : 1);
+                    Grid.SetRow(panel, narrow ? 1 : 0);
+                    panel.Margin = new Thickness(0, narrow ? 4 : 0, 0, 0);
+                    left.Margin = new Thickness(0, 0, narrow ? 0 : 14, 0);
+                };
             }
 
             var actions = new StackPanel { Orientation = Orientation.Horizontal };
