@@ -132,8 +132,12 @@ SHORT DeadZoneXboxAxis(SHORT StickAxis, float Percent)
 	return trunc(StickAxis + StickAxis * Percent * 0.01);
 }
 
+// Folder that holds Config.ini, Profiles and EmptyCursor.cur (exe folder unless --dir is given)
+std::string BaseDir;
+std::string CfgPath(const std::string &Rel) { return BaseDir.empty() ? Rel : BaseDir + "\\" + Rel; }
+
 void LoadKMProfile(std::string ProfileFile) {
-	CIniReader IniFile("Profiles\\" + ProfileFile);
+	CIniReader IniFile(CfgPath("Profiles\\" + ProfileFile));
 
 	KEY_ID_LEFT_STICK_UP = KeyNameToKeyCode(IniFile.ReadString("Keys", "LEFT-STICK-UP", "W"));
 	KEY_ID_LEFT_STICK_LEFT = KeyNameToKeyCode(IniFile.ReadString("Keys", "LEFT-STICK-LEFT", "A"));
@@ -389,8 +393,32 @@ std::string ProfileDisplayName(const std::string &ProfileFile) {
 
 int main(int argc, char **argv)
 {
+	setvbuf(stdout, NULL, _IONBF, 0); // the config app reads the log through a pipe
+
+	// Hosted mode (started by DS4EmulatorConfig): --dir <config folder> --stop-event <name> --parent <pid>
+	HANDLE StopEvent = NULL, ParentProcess = NULL;
+	for (int i = 1; i < argc; i++) {
+		std::string Arg = argv[i];
+		if (Arg == "--dir" && i + 1 < argc) BaseDir = argv[++i];
+		else if (Arg == "--stop-event" && i + 1 < argc) StopEvent = OpenEventA(SYNCHRONIZE, FALSE, argv[++i]);
+		else if (Arg == "--parent" && i + 1 < argc) ParentProcess = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)atoi(argv[++i]));
+	}
+	if (BaseDir.empty()) {
+		char ExePath[MAX_PATH] = { 0 };
+		GetModuleFileNameA(NULL, ExePath, MAX_PATH);
+		BaseDir = ExePath;
+		size_t Slash = BaseDir.find_last_of("\\/");
+		BaseDir = Slash == std::string::npos ? "" : BaseDir.substr(0, Slash);
+	}
+	if (!BaseDir.empty()) SetCurrentDirectoryA(BaseDir.c_str());
+	auto ShouldStop = [&]() {
+		if (StopEvent != NULL && WaitForSingleObject(StopEvent, 0) == WAIT_OBJECT_0) return true;
+		if (ParentProcess != NULL && WaitForSingleObject(ParentProcess, 0) == WAIT_OBJECT_0) return true;
+		return false;
+	};
+
 	SetConsoleTitle("DS4Emulator 2.2");
-	WindowToCenter();
+	if (GetConsoleWindow() != NULL) WindowToCenter();
 
 	if (PRIMARYLANGID(GetUserDefaultLangID()) == LANG_RUSSIAN) { // Resave cpp file with UTF8 BOM
 		Lang = LANG_RUSSIAN;
@@ -399,7 +427,7 @@ int main(int argc, char **argv)
 		system("chcp 65001 > nul"); // Console UTF8 output 
 	}
 
-	CIniReader IniFile("Config.ini"); // Config
+	CIniReader IniFile(CfgPath("Config.ini")); // Config
 
 	if (IniFile.ReadBoolean("Motion", "Activate", true)) {
 		WSADATA wsaData;
@@ -496,6 +524,7 @@ int main(int argc, char **argv)
 	KEY_ID_STOP_CENTERING_NAME = IniFile.ReadString("KeyboardMouse", "StopCenteringKey", "C");
 	int KEY_ID_STOP_CENTERING = KeyNameToKeyCode(KEY_ID_STOP_CENTERING_NAME);
 	bool CenteringEnable = IniFile.ReadBoolean("KeyboardMouse", "EnableCentering", true);
+	bool CenteringEnableCfg = CenteringEnable;
 	std::string DefaultProfile = IniFile.ReadString("KeyboardMouse", "DefaultProfile", "Default.ini");
 
 	// Single keys (or mouse buttons) that switch to the next / previous profile, no ALT needed
@@ -527,25 +556,32 @@ int main(int argc, char **argv)
 
 	static auto start = std::chrono::steady_clock::now();
 
-	// Search keyboard and mouses profiles
-	WIN32_FIND_DATA ffd;
-	HANDLE hFind = INVALID_HANDLE_VALUE;
-	hFind = FindFirstFile("Profiles\\*.ini", &ffd);
-	// Default.ini comes first, but only if it exists
-	if (GetFileAttributes("Profiles\\Default.ini") != INVALID_FILE_ATTRIBUTES)
-		KMProfiles.push_back("Default.ini");
-	if (hFind != INVALID_HANDLE_VALUE) {
-		do {
-			if (_stricmp(ffd.cFileName, "Default.ini") != 0)
-				KMProfiles.push_back(ffd.cFileName);
-		} while (FindNextFile(hFind, &ffd) != 0);
-		FindClose(hFind);
-	}
-	if (KMProfiles.empty())
-		KMProfiles.push_back("Default.ini");
-	for (size_t i = 0; i < KMProfiles.size(); i++)
-		if (_stricmp(KMProfiles[i].c_str(), DefaultProfile.c_str()) == 0)
-			ProfileIndex = (int)i;
+	// Search keyboard and mouses profiles. Default.ini comes first, but only if it exists.
+	// Selects Preferred if present, otherwise Fallback, otherwise the first profile.
+	auto BuildProfileList = [&](const std::string &Preferred, const std::string &Fallback) {
+		KMProfiles.clear();
+		WIN32_FIND_DATA ffd;
+		HANDLE hFind = FindFirstFile("Profiles\\*.ini", &ffd);
+		if (GetFileAttributes("Profiles\\Default.ini") != INVALID_FILE_ATTRIBUTES)
+			KMProfiles.push_back("Default.ini");
+		if (hFind != INVALID_HANDLE_VALUE) {
+			do {
+				if (_stricmp(ffd.cFileName, "Default.ini") != 0)
+					KMProfiles.push_back(ffd.cFileName);
+			} while (FindNextFile(hFind, &ffd) != 0);
+			FindClose(hFind);
+		}
+		if (KMProfiles.empty())
+			KMProfiles.push_back("Default.ini");
+		ProfileIndex = 0;
+		for (size_t i = 0; i < KMProfiles.size(); i++)
+			if (_stricmp(KMProfiles[i].c_str(), Fallback.c_str()) == 0)
+				ProfileIndex = (int)i;
+		for (size_t i = 0; i < KMProfiles.size(); i++)
+			if (_stricmp(KMProfiles[i].c_str(), Preferred.c_str()) == 0)
+				ProfileIndex = (int)i;
+	};
+	BuildProfileList(DefaultProfile, DefaultProfile);
 
 	// Load default profile (Shaking key for Xbox)
 	LoadKMProfile(KMProfiles[ProfileIndex]);
@@ -594,13 +630,13 @@ int main(int argc, char **argv)
 	MainTextUpdate();
 
 	auto NotifyProfile = [&]() {
+		printf(" Active profile: %s\n", ProfileDisplayName(KMProfiles[ProfileIndex]).c_str()); // parsed by the config app
 		if (ShowProfileNotification)
 			ProfileOverlay::Show(NotificationPrefix + ": " + ProfileDisplayName(KMProfiles[ProfileIndex]));
 	};
-	if (EmulationMode == KBMode && ShowProfileNotification) {
+	if (EmulationMode == KBMode && ShowProfileNotification)
 		ProfileOverlay::Init(NotificationDuration);
-		NotifyProfile();
-	}
+	NotifyProfile();
 
 	DS4_TOUCH BuffPreviousTouch[2] = { 0, 0 };
 	BuffPreviousTouch[0].bIsUpTrackingNum1 = 0x80;
@@ -612,8 +648,88 @@ int main(int argc, char **argv)
 	Touch2.LeftMode = 2;
 	static uint8_t TouchPacket = 0;
 
-	while ( !(IsKeyPressed(VK_LMENU) && IsKeyPressed(VK_ESCAPE) ) )
+	// Live reload: Config.ini and Profiles\*.ini are re-read when they change on disk
+	auto FileTimeValue = [](const FILETIME &ft) { return ((ULONGLONG)ft.dwHighDateTime << 32) | ft.dwLowDateTime; };
+	auto ConfigSignature = [&]() {
+		ULONGLONG Sig = 0;
+		WIN32_FILE_ATTRIBUTE_DATA fad;
+		if (GetFileAttributesExA("Config.ini", GetFileExInfoStandard, &fad))
+			Sig = FileTimeValue(fad.ftLastWriteTime) + fad.nFileSizeLow;
+		WIN32_FIND_DATA fd;
+		HANDLE h = FindFirstFile("Profiles\\*.ini", &fd);
+		if (h != INVALID_HANDLE_VALUE) {
+			do {
+				Sig = Sig * 1099511628211ULL + FileTimeValue(fd.ftLastWriteTime) + fd.nFileSizeLow + std::hash<std::string>()(fd.cFileName);
+			} while (FindNextFile(h, &fd) != 0);
+			FindClose(h);
+		}
+		return Sig;
+	};
+	ULONGLONG LastConfigSignature = ConfigSignature();
+	ULONGLONG LastConfigCheck = GetTickCount64();
+
+	auto ReloadConfig = [&]() {
+		CIniReader Cfg(CfgPath("Config.ini"));
+		InvertX = Cfg.ReadBoolean("Main", "InvertX", false);
+		InvertY = Cfg.ReadBoolean("Main", "InvertY", false);
+
+		KEY_ID_STOP_CENTERING_NAME = Cfg.ReadString("KeyboardMouse", "StopCenteringKey", "C");
+		KEY_ID_STOP_CENTERING = KeyNameToKeyCode(KEY_ID_STOP_CENTERING_NAME);
+		bool NewCentering = Cfg.ReadBoolean("KeyboardMouse", "EnableCentering", true);
+		if (NewCentering != CenteringEnableCfg) { CenteringEnable = NewCentering; CenteringEnableCfg = NewCentering; }
+		DefaultProfile = Cfg.ReadString("KeyboardMouse", "DefaultProfile", "Default.ini");
+
+		KEY_ID_NEXT_PROFILE = KeyNameToKeyCode(Cfg.ReadString("KeyboardMouse", "NextProfileKey", "NONE"));
+		KEY_ID_PREV_PROFILE = KeyNameToKeyCode(Cfg.ReadString("KeyboardMouse", "PrevProfileKey", "NONE"));
+		ShowProfileNotification = Cfg.ReadBoolean("KeyboardMouse", "ShowProfileNotification", true);
+		NotificationDuration = Cfg.ReadInteger("KeyboardMouse", "NotificationDuration", 1500);
+		NotificationPrefix = Cfg.ReadString("KeyboardMouse", "NotificationPrefix", "Profile");
+		if (EmulationMode == KBMode && ShowProfileNotification)
+			ProfileOverlay::Init(NotificationDuration);
+		ProfileOverlay::SetDuration(NotificationDuration);
+
+		bool NewHideCursorWhenActive = Cfg.ReadBoolean("KeyboardMouse", "HideCursorWhenActive", false);
+		if (!NewHideCursorWhenActive && AutoCursorHidden) {
+			RestoreSystemCursors();
+			AutoCursorHidden = false;
+		}
+		HideCursorWhenActive = NewHideCursorWhenActive;
+
+		SleepTimeOutKB = Cfg.ReadInteger("KeyboardMouse", "SleepTimeOut", 1);
+		WindowTitle = Cfg.ReadString("KeyboardMouse", "ActivateOnlyInWindow", "PlayStation Plus");
+		WindowTitle2 = Cfg.ReadString("KeyboardMouse", "ActivateOnlyInWindow2", "PS4 Remote Play");
+		FullScreenTopOffset = Cfg.ReadInteger("KeyboardMouse", "FullScreenTopOffset", -50);
+		HideTaskBar = Cfg.ReadBoolean("KeyboardMouse", "HideTaskBarInFullScreen", true);
+		ActivateInAnyWindow = Cfg.ReadBoolean("KeyboardMouse", "ActivateInAnyWindow", false);
+		EmulateAnalogTriggers = Cfg.ReadBoolean("KeyboardMouse", "EmulateAnalogTriggers", false);
+		StepTriggerValue = Cfg.ReadFloat("KeyboardMouse", "AnalogTriggerStep", 15);
+		mouseSensetiveX = Cfg.ReadFloat("KeyboardMouse", "SensX", 15);
+		mouseSensetiveY = Cfg.ReadFloat("KeyboardMouse", "SensY", 15);
+		SwapSticks = Cfg.ReadBoolean("KeyboardMouse", "SwapSticks", false);
+		LeftAnalogStick = Cfg.ReadBoolean("KeyboardMouse", "EmulateLeftAnalogStick", false);
+		AnalogStickLeft = Cfg.ReadFloat("KeyboardMouse", "AnalogStickStep", 15);
+		DeadZoneDS4 = Cfg.ReadInteger("KeyboardMouse", "DeadZone", 0);
+
+		std::string CurrentProfile = KMProfiles[ProfileIndex];
+		BuildProfileList(CurrentProfile, DefaultProfile);
+		LoadKMProfile(KMProfiles[ProfileIndex]);
+
+		MainTextUpdate();
+		printf("\n Config reloaded.\n");
+		printf(" Active profile: %s\n", ProfileDisplayName(KMProfiles[ProfileIndex]).c_str());
+	};
+
+	while ( !(IsKeyPressed(VK_LMENU) && IsKeyPressed(VK_ESCAPE) ) && !ShouldStop() )
 	{
+		if (GetTickCount64() - LastConfigCheck >= 500) {
+			LastConfigCheck = GetTickCount64();
+			ULONGLONG Sig = ConfigSignature();
+			if (Sig != LastConfigSignature) {
+				LastConfigSignature = Sig;
+				ReloadConfig();
+			}
+		}
+
 		DS4_REPORT_INIT_EX(&report);
 		bool KMKeysAllowed = true; // in keyboard mode, only read keys while emulation is active
 
@@ -1364,6 +1480,8 @@ int main(int argc, char **argv)
 	vigem_target_remove(client, ds4);
 	vigem_target_free(ds4);
 	vigem_free(client);
+	if (StopEvent != NULL) CloseHandle(StopEvent);
+	if (ParentProcess != NULL) CloseHandle(ParentProcess);
 	FreeLibrary(hDll);
 	hDll = nullptr;
 
