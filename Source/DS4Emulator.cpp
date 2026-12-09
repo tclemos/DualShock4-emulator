@@ -139,8 +139,32 @@ SHORT DeadZoneXboxAxis(SHORT StickAxis, float Percent)
 std::string BaseDir;
 std::string CfgPath(const std::string &Rel) { return BaseDir.empty() ? Rel : BaseDir + "\\" + Rel; }
 
+// Optional per-profile mouse settings ([Mouse] section); anything not set falls back to Config.ini
+struct OptValue { bool Has = false; double Value = 0; };
+OptValue PM_SensX, PM_SensY, PM_Smoothing, PM_DeadZone, PM_InvertX, PM_InvertY;
+
+OptValue ReadOpt(CIniReader &Ini, const char *Key) {
+	OptValue R;
+	std::string V = Ini.ReadString("Mouse", Key, "");
+	if (!V.empty()) {
+		for (auto &C : V) if (C == ',') C = '.';
+		R.Has = true;
+		R.Value = atof(V.c_str());
+	}
+	return R;
+}
+
+// Profiles can opt out of the profile cycle ([Profile] Cycle=0)
+bool ProfileCycleEnabled(const std::string &ProfileFile) {
+	CIniReader Ini(CfgPath("Profiles\\" + ProfileFile));
+	return Ini.ReadBoolean("Profile", "Cycle", true);
+}
+
 void LoadKMProfile(std::string ProfileFile) {
 	CIniReader IniFile(CfgPath("Profiles\\" + ProfileFile));
+	PM_SensX = ReadOpt(IniFile, "SensX"); PM_SensY = ReadOpt(IniFile, "SensY");
+	PM_Smoothing = ReadOpt(IniFile, "MouseSmoothing"); PM_DeadZone = ReadOpt(IniFile, "DeadZone");
+	PM_InvertX = ReadOpt(IniFile, "InvertX"); PM_InvertY = ReadOpt(IniFile, "InvertY");
 
 	KEY_ID_LEFT_STICK_UP = KeyNameToKeyCode(IniFile.ReadString("Keys", "LEFT-STICK-UP", "W"));
 	KEY_ID_LEFT_STICK_LEFT = KeyNameToKeyCode(IniFile.ReadString("Keys", "LEFT-STICK-LEFT", "A"));
@@ -534,6 +558,18 @@ int main(int argc, char **argv)
 	int KEY_ID_NEXT_PROFILE = KeyNameToKeyCode(IniFile.ReadString("KeyboardMouse", "NextProfileKey", "NONE"));
 	int KEY_ID_PREV_PROFILE = KeyNameToKeyCode(IniFile.ReadString("KeyboardMouse", "PrevProfileKey", "NONE"));
 	bool NextProfileKeyWasDown = false, PrevProfileKeyWasDown = false;
+
+	// Mechanic mode (GTA 6 hotwire / slim jim / key cloner): while the hold key is down every other
+	// binding is off; the mouse sets the right stick POSITION (it stays where you leave it), and
+	// the mirror key makes the left stick mirror the right one on X.
+	int KEY_ID_MECH_HOLD = KeyNameToKeyCode(IniFile.ReadString("MechanicMode", "HoldKey", "MOUSE-SIDE1-BTN"));
+	int KEY_ID_MECH_MIRROR = KeyNameToKeyCode(IniFile.ReadString("MechanicMode", "MirrorKey", "F"));
+	double MechSens = IniFile.ReadFloat("MechanicMode", "Sensitivity", 3);
+	bool MechMirrorY = IniFile.ReadBoolean("MechanicMode", "MirrorY", false);
+	bool MechNotify = IniFile.ReadBoolean("MechanicMode", "ShowNotification", true);
+	std::string MechText = IniFile.ReadString("MechanicMode", "NotificationText", "Mechanic mode");
+	bool MechanicActive = false;
+	double MechX = 0, MechY = 0;
 	bool ShowProfileNotification = IniFile.ReadBoolean("KeyboardMouse", "ShowProfileNotification", true);
 	int NotificationDuration = IniFile.ReadInteger("KeyboardMouse", "NotificationDuration", 1500);
 	std::string NotificationPrefix = IniFile.ReadString("KeyboardMouse", "NotificationPrefix", "Profile");
@@ -565,6 +601,21 @@ int main(int argc, char **argv)
 
 	static auto start = std::chrono::steady_clock::now();
 
+	// Config.ini values are the general defaults; the active profile may override the mouse ones
+	bool BaseInvertX = InvertX, BaseInvertY = InvertY;
+	float BaseSensX = mouseSensetiveX, BaseSensY = mouseSensetiveY;
+	float BaseSmoothing = MouseSmoothing;
+	int BaseDeadZone = DeadZoneDS4;
+	auto LoadProfileAndApply = [&]() {
+		LoadKMProfile(KMProfiles[ProfileIndex]);
+		mouseSensetiveX = PM_SensX.Has ? (float)PM_SensX.Value : BaseSensX;
+		mouseSensetiveY = PM_SensY.Has ? (float)PM_SensY.Value : BaseSensY;
+		MouseSmoothing = PM_Smoothing.Has ? (float)PM_Smoothing.Value : BaseSmoothing;
+		DeadZoneDS4 = PM_DeadZone.Has ? (int)PM_DeadZone.Value : BaseDeadZone;
+		InvertX = PM_InvertX.Has ? PM_InvertX.Value != 0 : BaseInvertX;
+		InvertY = PM_InvertY.Has ? PM_InvertY.Value != 0 : BaseInvertY;
+	};
+
 	// Search keyboard and mouses profiles. Default.ini comes first, but only if it exists.
 	// Selects Preferred if present, otherwise Fallback, otherwise the first profile.
 	auto BuildProfileList = [&](const std::string &Preferred, const std::string &Fallback) {
@@ -593,7 +644,7 @@ int main(int argc, char **argv)
 	BuildProfileList(DefaultProfile, DefaultProfile);
 
 	// Load default profile (Shaking key for Xbox)
-	LoadKMProfile(KMProfiles[ProfileIndex]);
+	LoadProfileAndApply();
 
 	const auto client = vigem_alloc();
 	auto ret = vigem_connect(client);
@@ -643,9 +694,20 @@ int main(int argc, char **argv)
 		if (ShowProfileNotification)
 			ProfileOverlay::Show(NotificationPrefix + ": " + ProfileDisplayName(KMProfiles[ProfileIndex]));
 	};
-	if (EmulationMode == KBMode && ShowProfileNotification)
+	if (EmulationMode == KBMode && (ShowProfileNotification || MechNotify))
 		ProfileOverlay::Init(NotificationDuration);
 	NotifyProfile();
+	MouseInput::Init();
+
+	// Next/previous profile that takes part in the cycle ([Profile] Cycle=1)
+	auto StepProfile = [&](int Dir) {
+		int Total = (int)KMProfiles.size();
+		for (int i = 1; i <= Total; i++) {
+			int Idx = ((ProfileIndex + Dir * i) % Total + Total) % Total;
+			if (ProfileCycleEnabled(KMProfiles[Idx])) return Idx;
+		}
+		return ProfileIndex;
+	};
 
 	DS4_TOUCH BuffPreviousTouch[2] = { 0, 0 };
 	BuffPreviousTouch[0].bIsUpTrackingNum1 = 0x80;
@@ -679,8 +741,8 @@ int main(int argc, char **argv)
 
 	auto ReloadConfig = [&]() {
 		CIniReader Cfg(CfgPath("Config.ini"));
-		InvertX = Cfg.ReadBoolean("Main", "InvertX", false);
-		InvertY = Cfg.ReadBoolean("Main", "InvertY", false);
+		BaseInvertX = Cfg.ReadBoolean("Main", "InvertX", false);
+		BaseInvertY = Cfg.ReadBoolean("Main", "InvertY", false);
 
 		KEY_ID_STOP_CENTERING_NAME = Cfg.ReadString("KeyboardMouse", "StopCenteringKey", "C");
 		KEY_ID_STOP_CENTERING = KeyNameToKeyCode(KEY_ID_STOP_CENTERING_NAME);
@@ -693,7 +755,13 @@ int main(int argc, char **argv)
 		ShowProfileNotification = Cfg.ReadBoolean("KeyboardMouse", "ShowProfileNotification", true);
 		NotificationDuration = Cfg.ReadInteger("KeyboardMouse", "NotificationDuration", 1500);
 		NotificationPrefix = Cfg.ReadString("KeyboardMouse", "NotificationPrefix", "Profile");
-		if (EmulationMode == KBMode && ShowProfileNotification)
+		KEY_ID_MECH_HOLD = KeyNameToKeyCode(Cfg.ReadString("MechanicMode", "HoldKey", "MOUSE-SIDE1-BTN"));
+		KEY_ID_MECH_MIRROR = KeyNameToKeyCode(Cfg.ReadString("MechanicMode", "MirrorKey", "F"));
+		MechSens = Cfg.ReadFloat("MechanicMode", "Sensitivity", 3);
+		MechMirrorY = Cfg.ReadBoolean("MechanicMode", "MirrorY", false);
+		MechNotify = Cfg.ReadBoolean("MechanicMode", "ShowNotification", true);
+		MechText = Cfg.ReadString("MechanicMode", "NotificationText", "Mechanic mode");
+		if (EmulationMode == KBMode && (ShowProfileNotification || MechNotify))
 			ProfileOverlay::Init(NotificationDuration);
 		ProfileOverlay::SetDuration(NotificationDuration);
 
@@ -712,20 +780,20 @@ int main(int argc, char **argv)
 		ActivateInAnyWindow = Cfg.ReadBoolean("KeyboardMouse", "ActivateInAnyWindow", false);
 		EmulateAnalogTriggers = Cfg.ReadBoolean("KeyboardMouse", "EmulateAnalogTriggers", false);
 		StepTriggerValue = Cfg.ReadFloat("KeyboardMouse", "AnalogTriggerStep", 15);
-		mouseSensetiveX = Cfg.ReadFloat("KeyboardMouse", "SensX", 15);
-		mouseSensetiveY = Cfg.ReadFloat("KeyboardMouse", "SensY", 15);
+		BaseSensX = Cfg.ReadFloat("KeyboardMouse", "SensX", 15);
+		BaseSensY = Cfg.ReadFloat("KeyboardMouse", "SensY", 15);
 		SwapSticks = Cfg.ReadBoolean("KeyboardMouse", "SwapSticks", false);
 		LeftAnalogStick = Cfg.ReadBoolean("KeyboardMouse", "EmulateLeftAnalogStick", false);
 		AnalogStickLeft = Cfg.ReadFloat("KeyboardMouse", "AnalogStickStep", 15);
-		DeadZoneDS4 = Cfg.ReadInteger("KeyboardMouse", "DeadZone", 0);
+		BaseDeadZone = Cfg.ReadInteger("KeyboardMouse", "DeadZone", 0);
 		SmoothMouse = Cfg.ReadBoolean("KeyboardMouse", "SmoothMouse", true);
-		MouseSmoothing = Cfg.ReadFloat("KeyboardMouse", "MouseSmoothing", 20);
+		BaseSmoothing = Cfg.ReadFloat("KeyboardMouse", "MouseSmoothing", 20);
 		if (SmoothMouse) MouseInput::Init();
 		MouseSmooth.Reset();
 
 		std::string CurrentProfile = KMProfiles[ProfileIndex];
 		BuildProfileList(CurrentProfile, DefaultProfile);
-		LoadKMProfile(KMProfiles[ProfileIndex]);
+		LoadProfileAndApply();
 
 		MainTextUpdate();
 		printf("\n Config reloaded.\n");
@@ -1073,6 +1141,23 @@ int main(int argc, char **argv)
 
 			KMKeysAllowed = ActivateInAnyWindow || PSNowFound || PSRemotePlayFound;
 
+			bool MechHoldDown = KMKeysAllowed && KEY_ID_MECH_HOLD != 0 && IsKeyPressed(KEY_ID_MECH_HOLD);
+			if (MechHoldDown && !MechanicActive) {
+				MechanicActive = true;
+				MechX = MechY = 0;
+				long D1, D2; MouseInput::Take(D1, D2);
+				MouseSmooth.Reset();
+				printf(" Mechanic mode ON\n");
+				if (MechNotify) ProfileOverlay::Show(MechText);
+			} else if (!MechHoldDown && MechanicActive) {
+				MechanicActive = false;
+				long D1, D2; MouseInput::Take(D1, D2);
+				MouseSmooth.Reset();
+				printf(" Mechanic mode OFF\n");
+				NotifyProfile();
+			}
+			if (MechanicActive) KMKeysAllowed = false; // touchpad, motion and PS keys stay off
+
 			if (HideCursorWhenActive && !CursorHidden) {
 				bool WantCursorHidden = (ActivateInAnyWindow || PSNowFound || PSRemotePlayFound) && CenteringEnable;
 				if (WantCursorHidden && !AutoCursorHidden) {
@@ -1088,15 +1173,15 @@ int main(int argc, char **argv)
 			// Switch profiles with single keys / mouse buttons (only while emulation is active)
 			bool NextProfileKeyDown = KEY_ID_NEXT_PROFILE != 0 && IsKeyPressed(KEY_ID_NEXT_PROFILE);
 			bool PrevProfileKeyDown = KEY_ID_PREV_PROFILE != 0 && IsKeyPressed(KEY_ID_PREV_PROFILE);
-			if ((ActivateInAnyWindow || PSNowFound || PSRemotePlayFound) && KMProfiles.size() > 1) {
+			if ((ActivateInAnyWindow || PSNowFound || PSRemotePlayFound) && !MechanicActive && KMProfiles.size() > 1) {
 				int ProfileTotal = (int)KMProfiles.size();
 				int NewProfileIndex = ProfileIndex;
-				if (NextProfileKeyDown && !NextProfileKeyWasDown) NewProfileIndex = (ProfileIndex + 1) % ProfileTotal;
-				else if (PrevProfileKeyDown && !PrevProfileKeyWasDown) NewProfileIndex = (ProfileIndex + ProfileTotal - 1) % ProfileTotal;
+				if (NextProfileKeyDown && !NextProfileKeyWasDown) NewProfileIndex = StepProfile(1);
+				else if (PrevProfileKeyDown && !PrevProfileKeyWasDown) NewProfileIndex = StepProfile(-1);
 				if (NewProfileIndex != ProfileIndex) {
 					ProfileIndex = NewProfileIndex;
 					MainTextUpdate();
-					LoadKMProfile(KMProfiles[ProfileIndex]);
+					LoadProfileAndApply();
 					NotifyProfile();
 				}
 			}
@@ -1105,12 +1190,11 @@ int main(int argc, char **argv)
 
 			if (SkipPollCount == 0 && IsKeyPressed(VK_MENU)) {
 				// Switch profiles
-				if (IsKeyPressed(VK_UP) || IsKeyPressed(VK_DOWN)) {
+				if (!MechanicActive && (IsKeyPressed(VK_UP) || IsKeyPressed(VK_DOWN))) {
 					SkipPollCount = SkipPollTimeOut;
-					if (IsKeyPressed(VK_UP)) if (ProfileIndex > 0) ProfileIndex--; else ProfileIndex = KMProfiles.size() - 1;
-					if (IsKeyPressed(VK_DOWN)) if (ProfileIndex < KMProfiles.size() - 1) ProfileIndex++; else ProfileIndex = 0;
+					ProfileIndex = StepProfile(IsKeyPressed(VK_UP) ? -1 : 1);
 					MainTextUpdate();
-					LoadKMProfile(KMProfiles[ProfileIndex]);
+					LoadProfileAndApply();
 					NotifyProfile();
 				}
 
@@ -1172,7 +1256,24 @@ int main(int argc, char **argv)
 				MouseSmooth.Reset();
 			}
 
-			if (ActivateInAnyWindow || PSNowFound || PSRemotePlayFound) {
+			if (MechanicActive) {
+				// Keep the cursor pinned, but read movement from the raw counts
+				if (CenteringEnable) GetMouseState();
+				long RawDX = 0, RawDY = 0;
+				MouseInput::Take(RawDX, RawDY);
+				MechX += RawDX * MechSens / 1000.0;
+				MechY += RawDY * MechSens / 1000.0;
+				double MechLen = std::sqrt(MechX * MechX + MechY * MechY);
+				if (MechLen > 1.0) { MechX /= MechLen; MechY /= MechLen; }
+				auto ToByte = [](double V) { int I = (int)std::lround(128 + V * 127); return (BYTE)(I < 0 ? 0 : I > 255 ? 255 : I); };
+				report.bThumbRX = ToByte(MechX);
+				report.bThumbRY = ToByte(MechY);
+				if (IsKeyPressed(KEY_ID_MECH_MIRROR)) {
+					report.bThumbLX = ToByte(-MechX);
+					report.bThumbLY = ToByte(MechMirrorY ? -MechY : MechY);
+				}
+			}
+			else if (ActivateInAnyWindow || PSNowFound || PSRemotePlayFound) {
 				if (IsKeyPressed(VK_MENU) && IsKeyPressed(KEY_ID_STOP_CENTERING) && SkipPollCount == 0) { CenteringEnable = !CenteringEnable;  SkipPollCount = SkipPollTimeOut;}
 				if (CenteringEnable) GetMouseState();
 
@@ -1480,7 +1581,7 @@ int main(int argc, char **argv)
 		}
 
 		// Special keys
-		if (IsKeyPressed(KEY_ID_PS))
+		if (KMKeysAllowed && IsKeyPressed(KEY_ID_PS))
 			report.bSpecial |= DS4_SPECIAL_BUTTON_PS;
 
 		// if (IsKeyPressed(VK_NUMPAD0)) system("cls");

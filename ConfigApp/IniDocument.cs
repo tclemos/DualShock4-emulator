@@ -81,6 +81,12 @@ namespace DS4EmulatorConfig
 
         public bool Has(string section, string key) => FindKey(section, key, out _) >= 0;
 
+        public void Remove(string section, string key)
+        {
+            int i = FindKey(section, key, out _);
+            if (i >= 0) _lines.RemoveAt(i);
+        }
+
         public void Set(string section, string key, string value)
         {
             int i = FindKey(section, key, out int sectionEnd);

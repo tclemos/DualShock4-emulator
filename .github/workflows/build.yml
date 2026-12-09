@@ -24,6 +24,13 @@ jobs:
 
       - uses: microsoft/setup-msbuild@v2
 
+      # Semantic version: MAJOR.MINOR from the VERSION file, PATCH = CI run number
+      - name: Compute version
+        shell: pwsh
+        run: |
+          $base = (Get-Content VERSION -Raw).Trim()
+          "APP_VERSION=$base.${{ github.run_number }}" | Out-File -FilePath $env:GITHUB_ENV -Append
+
       - name: Build ViGEmClient (static, Release x64)
         run: >
           msbuild vigemclient\ViGEmClient.sln
@@ -51,7 +58,7 @@ jobs:
         run: |
           $engine = Get-ChildItem -Path Source -Recurse -Filter DS4Emulator.exe | Select-Object -First 1
           if (-not $engine) { throw "native DS4Emulator.exe not found" }
-          dotnet build ConfigApp\DS4EmulatorConfig.csproj -c Release --nologo "-p:EngineExe=$($engine.FullName)"
+          dotnet build ConfigApp\DS4EmulatorConfig.csproj -c Release --nologo "-p:EngineExe=$($engine.FullName)" "-p:Version=$env:APP_VERSION"
           if ($LASTEXITCODE -ne 0) { throw "app build failed" }
 
       - name: Collect files
@@ -61,7 +68,7 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item $exe.FullName dist\
           Copy-Item README.md dist\
-          Compress-Archive -Path dist\* -DestinationPath DS4Emulator-x64.zip
+          Compress-Archive -Path dist\* -DestinationPath "DS4Emulator-x64-v$env:APP_VERSION.zip"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -75,5 +82,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "custom-${{ github.run_number }}"
-          gh release create $tag DS4Emulator-x64.zip --target ${{ github.sha }} --title "DS4Emulator custom build ${{ github.run_number }}" --notes "Automatic build of ${{ github.sha }}"
+          $tag = "v$env:APP_VERSION"
+          gh release create $tag "DS4Emulator-x64-$tag.zip" --target ${{ github.sha }} --title "DS4Emulator $tag" --notes "Automatic build of ${{ github.sha }}"
