@@ -54,7 +54,7 @@ namespace DS4EmulatorConfig
             Directory.CreateDirectory(_profilesDir);
             _cfg = new IniDocument(_cfgPath);
 
-            Title = "DS4 Emulator";
+            Title = "DS4 Emulator v" + AppVersion;
             Width = 1100; Height = 800; MinWidth = 700; MinHeight = 560;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Background = R("Bg");
@@ -85,6 +85,11 @@ namespace DS4EmulatorConfig
 
         // ───────────────────────────── shell ─────────────────────────────
 
+        private static string AppVersion
+        {
+            get { var v = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version; return v.Major + "." + v.Minor + "." + v.Build; }
+        }
+
         private Brush R(string key) => (Brush)Application.Current.FindResource(key);
         private Style S(string key) => (Style)Application.Current.FindResource(key);
 
@@ -108,7 +113,7 @@ namespace DS4EmulatorConfig
             {
                 Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
                 Children = { new TextBlock { Text = "DS4 Emulator", FontSize = 15, FontWeight = FontWeights.SemiBold },
-                             new TextBlock { Text = "Teclado e mouse → DS4", FontSize = 11, Foreground = R("Muted") } }
+                             new TextBlock { Text = "v" + AppVersion, FontSize = 11, Foreground = R("Muted") } }
             });
             DockPanel.SetDock(brand, Dock.Top);
             side.Children.Add(brand);
