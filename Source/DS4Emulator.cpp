@@ -5,6 +5,9 @@
 #include "IniReader\IniReader.h"
 #include "DS4Emulator.h"
 #include "ProfileOverlay.h"
+#include "MouseInput.h"
+#include <mmsystem.h>
+#pragma comment(lib, "winmm.lib")
 
 //#include <winsock2.h>
 #pragma comment (lib, "WSock32.Lib")
@@ -553,6 +556,12 @@ int main(int argc, char **argv)
 	int LeftAnalogX = 128, LeftAnalogY = 128;
 	int AnalogStickLeft = IniFile.ReadFloat("KeyboardMouse", "AnalogStickStep", 15);
 	int DeadZoneDS4 = IniFile.ReadInteger("KeyboardMouse", "DeadZone", 0); // 25, makes mouse movement smoother when moving slowly (12->25)
+	// Smooth mouse: raw sensor counts -> time-based velocity (counts/ms) -> stick, instead of per-poll cursor deltas
+	bool SmoothMouse = IniFile.ReadBoolean("KeyboardMouse", "SmoothMouse", true);
+	float MouseSmoothing = IniFile.ReadFloat("KeyboardMouse", "MouseSmoothing", 20);
+	MouseInput::Smoother MouseSmooth;
+	if (SmoothMouse) MouseInput::Init();
+	timeBeginPeriod(1); // steady 1 ms loop instead of the default ~15.6 ms timer
 
 	static auto start = std::chrono::steady_clock::now();
 
@@ -709,6 +718,10 @@ int main(int argc, char **argv)
 		LeftAnalogStick = Cfg.ReadBoolean("KeyboardMouse", "EmulateLeftAnalogStick", false);
 		AnalogStickLeft = Cfg.ReadFloat("KeyboardMouse", "AnalogStickStep", 15);
 		DeadZoneDS4 = Cfg.ReadInteger("KeyboardMouse", "DeadZone", 0);
+		SmoothMouse = Cfg.ReadBoolean("KeyboardMouse", "SmoothMouse", true);
+		MouseSmoothing = Cfg.ReadFloat("KeyboardMouse", "MouseSmoothing", 20);
+		if (SmoothMouse) MouseInput::Init();
+		MouseSmooth.Reset();
 
 		std::string CurrentProfile = KMProfiles[ProfileIndex];
 		BuildProfileList(CurrentProfile, DefaultProfile);
@@ -1153,24 +1166,40 @@ int main(int argc, char **argv)
 				}
 			}
 
+			if (SmoothMouse && !(ActivateInAnyWindow || PSNowFound || PSRemotePlayFound)) {
+				long Discard1, Discard2; // emulation inactive: drop counts so nothing jumps on reactivation
+				MouseInput::Take(Discard1, Discard2);
+				MouseSmooth.Reset();
+			}
+
 			if (ActivateInAnyWindow || PSNowFound || PSRemotePlayFound) {
 				if (IsKeyPressed(VK_MENU) && IsKeyPressed(KEY_ID_STOP_CENTERING) && SkipPollCount == 0) { CenteringEnable = !CenteringEnable;  SkipPollCount = SkipPollTimeOut;}
 				if (CenteringEnable) GetMouseState();
 
-				if (InvertX)
-					DeltaMouseX = DeltaMouseX * -1;
-				if (InvertY)
-					DeltaMouseY = DeltaMouseY * -1;
+				if (SmoothMouse && MouseInput::Init()) {
+					long RawDX = 0, RawDY = 0;
+					MouseInput::Take(RawDX, RawDY);
+					if (!CenteringEnable) { RawDX = 0; RawDY = 0; }
+					MouseSmooth.Update(RawDX, RawDY, MouseSmoothing);
+					double StickX = MouseSmooth.vx * mouseSensetiveX * (InvertX ? -1 : 1);
+					double StickY = MouseSmooth.vy * mouseSensetiveY * (InvertY ? -1 : 1);
+					MouseInput::ToStick(StickX, StickY, DeadZoneDS4, report.bThumbRX, report.bThumbRY);
+				} else {
+					if (InvertX)
+						DeltaMouseX = DeltaMouseX * -1;
+					if (InvertY)
+						DeltaMouseY = DeltaMouseY * -1;
 
-				// Are there better options? / Есть вариант лучше?
-				if (DeltaMouseX > 0)
-					report.bThumbRX = 128 + DeadZoneDS4 + trunc( Clamp(DeltaMouseX * mouseSensetiveX, 0, 127 - DeadZoneDS4) );
-				if (DeltaMouseX < 0)
-					report.bThumbRX = 128 - DeadZoneDS4 + trunc( Clamp(DeltaMouseX * mouseSensetiveX, -127 + DeadZoneDS4, 0) );
-				if (DeltaMouseY < 0)
-					report.bThumbRY = 128 - DeadZoneDS4 + trunc( Clamp(DeltaMouseY * mouseSensetiveY, -127 + DeadZoneDS4, 0) );
-				if (DeltaMouseY > 0)
-					report.bThumbRY = 128 + DeadZoneDS4 + trunc( Clamp(DeltaMouseY * mouseSensetiveY, 0, 127 - DeadZoneDS4) );
+					// Are there better options? / Есть вариант лучше?
+					if (DeltaMouseX > 0)
+						report.bThumbRX = 128 + DeadZoneDS4 + trunc( Clamp(DeltaMouseX * mouseSensetiveX, 0, 127 - DeadZoneDS4) );
+					if (DeltaMouseX < 0)
+						report.bThumbRX = 128 - DeadZoneDS4 + trunc( Clamp(DeltaMouseX * mouseSensetiveX, -127 + DeadZoneDS4, 0) );
+					if (DeltaMouseY < 0)
+						report.bThumbRY = 128 - DeadZoneDS4 + trunc( Clamp(DeltaMouseY * mouseSensetiveY, -127 + DeadZoneDS4, 0) );
+					if (DeltaMouseY > 0)
+						report.bThumbRY = 128 + DeadZoneDS4 + trunc( Clamp(DeltaMouseY * mouseSensetiveY, 0, 127 - DeadZoneDS4) );
+				}
 			
 				if (LeftAnalogStick == false) {
 					if (IsKeyPressed(KEY_ID_LEFT_STICK_UP)) report.bThumbLY = 0;
@@ -1476,6 +1505,7 @@ int main(int argc, char **argv)
 	}
 
 	if (CursorHidden || AutoCursorHidden || CursorNeedsRestore) RestoreSystemCursors();
+	timeEndPeriod(1);
 
 	vigem_target_remove(client, ds4);
 	vigem_target_free(ds4);
