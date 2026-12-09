@@ -80,7 +80,7 @@ namespace DS4EmulatorConfig
                 if (_cfg.Get(AppSection, "AutoStart", "1") != "0") StartEngine();
                 UpdateStatus();
             };
-            Closing += (s, e) => { FlushSave(); _engine.Dispose(); };
+            Closing += (s, e) => { FlushSave(); FlushProfileSave(); _engine.Dispose(); };
         }
 
         // ───────────────────────────── shell ─────────────────────────────
@@ -147,6 +147,7 @@ namespace DS4EmulatorConfig
             nav.Children.Add(Section("CONFIGURAR"));
             nav.Children.Add(NavItem("settings", "⌨   Teclado e mouse"));
             nav.Children.Add(NavItem("profiles", "▤   Perfis"));
+            nav.Children.Add(NavItem("mechanic", "✦   Modo mecânica"));
             nav.Children.Add(Section("SISTEMA"));
             nav.Children.Add(NavItem("logs", "≡   Logs"));
             side.Children.Add(nav);
@@ -182,6 +183,7 @@ namespace DS4EmulatorConfig
         private void Navigate(string page)
         {
             FlushSave();
+            FlushProfileSave();
             _cfg = new IniDocument(_cfgPath);
             _page = page;
             _navigating = true;
@@ -193,6 +195,7 @@ namespace DS4EmulatorConfig
             {
                 case "mapping": body = BuildMapping(); break;
                 case "settings": body = BuildSettings(); break;
+                case "mechanic": body = BuildMechanic(); break;
                 case "profiles": body = BuildProfiles(); break;
                 case "logs": body = BuildLogs(); break;
                 default: body = BuildDashboard(); break;
@@ -332,6 +335,8 @@ namespace DS4EmulatorConfig
                                ?? files.FirstOrDefault();
             return _selectedProfile;
         }
+
+        private bool InCycle(string file) => OpenProfile(file).Get("Profile", "Cycle", "1") != "0";
 
         private IniDocument OpenProfile(string file) => new IniDocument(IOPath.Combine(_profilesDir, file));
 
@@ -522,6 +527,7 @@ namespace DS4EmulatorConfig
             {
                 ("Alt + " + KeyNames.Display(stopKey), "Prender / soltar o cursor (câmera)"),
                 ("Alt + ↑ / ↓", "Perfil anterior / próximo"),
+                (KeyNames.Display(_cfg.Get("MechanicMode", "HoldKey", "MOUSE-SIDE1-BTN")) + " (segurar)", "Modo mecânica (ligação direta, Slim Jim)"),
                 ("Alt + F2", "Esconder o cursor"),
                 ("Alt + F3", "Ativar em qualquer janela"),
                 ("Alt + F10", "Tela cheia da janela do jogo"),
@@ -555,6 +561,7 @@ namespace DS4EmulatorConfig
             var badges = new StackPanel { Orientation = Orientation.Horizontal };
             if (active) badges.Children.Add(Badge("Ativo", R("Good"), R("GoodSoft")));
             if (isDefault) badges.Children.Add(Badge("★ Inicial", R("Warn"), R("Input")));
+            if (!InCycle(file)) badges.Children.Add(Badge("Fora do ciclo", R("Muted"), R("Card")));
             DockPanel.SetDock(badges, Dock.Right);
             top.Children.Add(badges);
             top.Children.Add(new TextBlock { Text = DisplayName(file), FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
@@ -637,9 +644,9 @@ namespace DS4EmulatorConfig
                 if (!usage.TryGetValue(v, out var l)) usage[v] = l = new List<string>();
                 l.Add(labelOf[key]);
             }
-            foreach (var (cfgKey, what) in new[] { ("NextProfileKey", "Próximo perfil"), ("PrevProfileKey", "Perfil anterior") })
+            foreach (var (cfgSection, cfgKey, what) in new[] { (KM, "NextProfileKey", "Próximo perfil"), (KM, "PrevProfileKey", "Perfil anterior"), ("MechanicMode", "HoldKey", "Modo mecânica (segurar)") })
             {
-                string v = _cfg.Get(KM, cfgKey, "NONE");
+                string v = _cfg.Get(cfgSection, cfgKey, cfgKey == "HoldKey" ? "MOUSE-SIDE1-BTN" : "NONE");
                 if (IsNone(v)) continue;
                 if (!usage.TryGetValue(v, out var l)) usage[v] = l = new List<string>();
                 l.Add(what + " (Teclado e mouse)");
@@ -689,6 +696,8 @@ namespace DS4EmulatorConfig
             }
             body.Children.Add(Card(extra, "Touchpad e sensor de movimento"));
 
+            body.Children.Add(Card(ProfileMouseEditor(doc), "Mouse deste perfil"));
+
             var actions = new StackPanel { Orientation = Orientation.Horizontal };
             actions.Children.Add(Btn("Gerenciar perfis", (s, e) => Navigate("profiles")));
             return Page("Mapeamento", "Perfil \"" + DisplayName(file) + "\": qual tecla aciona cada botão do controle. Salva e aplica na hora.", body, actions);
@@ -721,6 +730,103 @@ namespace DS4EmulatorConfig
             };
             b.MouseRightButtonUp += (s, e) => { doc.Set("Keys", key, "NONE"); SaveProfile(doc); e.Handled = true; };
             return b;
+        }
+
+        private DispatcherTimer _profileSaveTimer;
+        private IniDocument _profileSaveDoc;
+
+        private void QueueProfileSave(IniDocument doc)
+        {
+            _profileSaveDoc = doc;
+            if (_profileSaveTimer == null)
+            {
+                _profileSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+                _profileSaveTimer.Tick += (s, e) => { _profileSaveTimer.Stop(); FlushProfileSave(); };
+            }
+            _profileSaveTimer.Stop();
+            _profileSaveTimer.Start();
+        }
+
+        private void FlushProfileSave()
+        {
+            if (_profileSaveDoc == null) return;
+            var doc = _profileSaveDoc;
+            _profileSaveDoc = null;
+            try { doc.Save(); ShowNote(_engine.IsRunning ? "✓ Salvo e aplicado" : "✓ Salvo"); }
+            catch (Exception ex) { MessageBox.Show(this, "Não foi possível salvar o perfil:\n" + ex.Message, "Erro"); }
+        }
+
+        private UIElement ProfileMouseEditor(IniDocument doc)
+        {
+            var sp = new StackPanel();
+            sp.Children.Add(new TextBlock
+            {
+                Text = "Cada valor segue o padrão geral (página Teclado e mouse) ou pode ser específico deste perfil.",
+                Foreground = R("Muted"), FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10)
+            });
+            var rows = new (string Key, string Label, string Section, string CfgKey, string Def, double Min, double Max, double Step, bool IsBool)[]
+            {
+                ("SensX", "Sensibilidade horizontal (X)", KM, "SensX", "15", 0.5, 100, 0.5, false),
+                ("SensY", "Sensibilidade vertical (Y)", KM, "SensY", "15", 0.5, 100, 0.5, false),
+                ("MouseSmoothing", "Suavização (ms)", KM, "MouseSmoothing", "20", 0, 60, 1, false),
+                ("DeadZone", "Zona morta", KM, "DeadZone", "0", 0, 60, 1, false),
+                ("InvertX", "Inverter eixo X", "Main", "InvertX", "0", 0, 1, 1, true),
+                ("InvertY", "Inverter eixo Y", "Main", "InvertY", "0", 0, 1, 1, true),
+            };
+            foreach (var r in rows)
+            {
+                var row = new Grid { Margin = new Thickness(0, 4, 0, 4) };
+                row.ColumnDefinitions.Add(new ColumnDefinition());
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.Children.Add(new TextBlock { Text = r.Label, VerticalAlignment = VerticalAlignment.Center });
+
+                bool custom = doc.Has("Mouse", r.Key);
+                string general = _cfg.Get(r.Section, r.CfgKey, r.Def);
+                string value = custom ? doc.Get("Mouse", r.Key, general) : general;
+
+                var sw = new CheckBox { Style = S("Switch"), IsChecked = custom, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, ToolTip = "Ligado: valor específico deste perfil. Desligado: usa o padrão geral." };
+                Grid.SetColumn(sw, 1);
+                row.Children.Add(sw);
+                var key = r.Key;
+                sw.Click += (s, e) =>
+                {
+                    FlushProfileSave();
+                    if (sw.IsChecked == true) doc.Set("Mouse", key, value); else doc.Remove("Mouse", key);
+                    SaveProfile(doc);
+                };
+
+                FrameworkElement ed;
+                if (r.IsBool)
+                {
+                    var cb = new CheckBox { Style = S("Switch"), IsChecked = value != "0", IsEnabled = custom, VerticalAlignment = VerticalAlignment.Center };
+                    cb.Click += (s, e) => { doc.Set("Mouse", key, cb.IsChecked == true ? "1" : "0"); QueueProfileSave(doc); };
+                    ed = cb;
+                }
+                else
+                {
+                    double.TryParse(value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double cur);
+                    var tb = new TextBox { Text = value, Width = 64, TextAlignment = TextAlignment.Right, IsEnabled = custom, VerticalAlignment = VerticalAlignment.Center };
+                    var slider = new Slider { Minimum = r.Min, Maximum = r.Max, Value = cur, Width = 180, IsSnapToTickEnabled = true, TickFrequency = r.Step, IsEnabled = custom, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+                    bool syncing = false;
+                    slider.ValueChanged += (s, e) => { if (syncing) return; syncing = true; tb.Text = slider.Value.ToString("0.##", CultureInfo.InvariantCulture); syncing = false; };
+                    tb.TextChanged += (s, e) =>
+                    {
+                        string t = tb.Text.Trim().Replace(',', '.');
+                        bool ok = double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out double d);
+                        tb.BorderBrush = ok ? R("Border") : R("Danger");
+                        if (!ok) return;
+                        doc.Set("Mouse", key, t);
+                        QueueProfileSave(doc);
+                        if (!syncing) { syncing = true; slider.Value = d; syncing = false; }
+                    };
+                    ed = new StackPanel { Orientation = Orientation.Horizontal, Children = { slider, tb } };
+                }
+                Grid.SetColumn(ed, 2);
+                row.Children.Add(ed);
+                sp.Children.Add(row);
+            }
+            return sp;
         }
 
         private void SaveProfile(IniDocument doc)
@@ -810,7 +916,15 @@ namespace DS4EmulatorConfig
         private UIElement BuildSettings()
         {
             var body = new StackPanel();
-            foreach (var group in Schema.ConfigGroups)
+            AddGroups(body, Schema.ConfigGroups);
+            var actions = new StackPanel { Orientation = Orientation.Horizontal };
+            actions.Children.Add(Btn("Abrir pasta", (s, e) => Process.Start("explorer.exe", "\"" + _dir + "\"")));
+            return Page("Teclado e mouse", "Configurações gerais do emulador (Config.ini). Salvas e aplicadas automaticamente.", body, actions);
+        }
+
+        private void AddGroups(Panel body, IEnumerable<ConfigGroup> groups)
+        {
+            foreach (var group in groups)
             {
                 var rows = new StackPanel();
                 for (int i = 0; i < group.Fields.Count; i++)
@@ -833,9 +947,22 @@ namespace DS4EmulatorConfig
                 }
                 body.Children.Add(Card(rows, group.Title));
             }
-            var actions = new StackPanel { Orientation = Orientation.Horizontal };
-            actions.Children.Add(Btn("Abrir pasta", (s, e) => Process.Start("explorer.exe", "\"" + _dir + "\"")));
-            return Page("Teclado e mouse", "Configurações gerais do emulador (Config.ini). Salvas e aplicadas automaticamente.", body, actions);
+        }
+
+        private UIElement BuildMechanic()
+        {
+            var body = new StackPanel();
+            var how = new StackPanel();
+            string hold = KeyNames.Display(_cfg.Get("MechanicMode", "HoldKey", "MOUSE-SIDE1-BTN"));
+            string mirror = KeyNames.Display(_cfg.Get("MechanicMode", "MirrorKey", "F"));
+            void Line(string t) => how.Children.Add(new TextBlock { Text = t, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6), Foreground = R("Muted") });
+            Line("Pensado para as mecânicas do GTA 6 que usam os analógicos: ligação direta, Slim Jim e clonador de chaves.");
+            Line("•  Segure " + hold + ": todas as outras teclas e botões ficam desligados. O mouse passa a mover o analógico direito por posição: ele fica onde você parar, e mover para o lado oposto traz de volta passando pelo centro.");
+            Line("•  Segure também " + mirror + ": o analógico esquerdo passa a espelhar o direito no eixo horizontal (ligação direta).");
+            Line("•  Solte " + hold + ": os dois analógicos voltam ao centro e o perfil que estava ativo volta.");
+            body.Children.Add(Card(how, "Como funciona"));
+            AddGroups(body, new[] { Schema.MechanicGroup });
+            return Page("Modo mecânica", "Modo especial do GTA 6, fora do ciclo de perfis. Salvo e aplicado automaticamente.", body);
         }
 
         private FrameworkElement FieldControl(ConfigField f)
@@ -868,7 +995,7 @@ namespace DS4EmulatorConfig
                     var ranges = new Dictionary<string, (double Min, double Max, double Step)>
                     {
                         ["SensX"] = (0.5, 100, 0.5), ["SensY"] = (0.5, 100, 0.5),
-                        ["MouseSmoothing"] = (0, 60, 1), ["DeadZone"] = (0, 60, 1),
+                        ["MouseSmoothing"] = (0, 60, 1), ["DeadZone"] = (0, 60, 1), ["Sensitivity"] = (0.5, 20, 0.5),
                     };
                     if (ranges.TryGetValue(f.Key, out var rg))
                     {
@@ -960,6 +1087,22 @@ namespace DS4EmulatorConfig
                 Stat("Botões mapeados", MappedCount(sel).ToString());
                 Stat("Perfil inicial", isDefault ? "Sim" : "Não");
                 try { Stat("Alterado em", File.GetLastWriteTime(IOPath.Combine(_profilesDir, sel)).ToString("dd/MM/yyyy HH:mm")); } catch { }
+
+                var cycleDoc = OpenProfile(sel);
+                var cycleRow = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
+                var cycleSw = new CheckBox { Style = S("Switch"), IsChecked = cycleDoc.Get("Profile", "Cycle", "1") != "0", VerticalAlignment = VerticalAlignment.Center };
+                DockPanel.SetDock(cycleSw, Dock.Right);
+                cycleSw.Click += (s, e) =>
+                {
+                    cycleDoc.Set("Profile", "Cycle", cycleSw.IsChecked == true ? "1" : "0");
+                    try { cycleDoc.Save(); ShowNote("✓ Salvo"); } catch (Exception ex) { MessageBox.Show(this, ex.Message, "Erro"); }
+                    Dispatcher.BeginInvoke(new Action(Refresh));
+                };
+                cycleRow.Children.Add(cycleSw);
+                cycleRow.Children.Add(new StackPanel { Children = {
+                    new TextBlock { Text = "Entra no ciclo de perfis" },
+                    new TextBlock { Text = "Usado pelas teclas de trocar perfil.", Foreground = R("Muted"), FontSize = 11.5 } } });
+                d.Children.Add(cycleRow);
 
                 var edit = new Button { Content = "Editar mapeamento", Style = S("Primary"), Margin = new Thickness(0, 14, 0, 0) };
                 edit.Click += (s, e) => Navigate("mapping");

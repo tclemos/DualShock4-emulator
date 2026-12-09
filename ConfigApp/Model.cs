@@ -98,6 +98,18 @@ namespace DS4EmulatorConfig
                 new ConfigField(KM, "SleepTimeOut", FieldKind.Number, "1", "Intervalo de leitura (ms)", "Menor = mais responsivo, mais uso de CPU.")),
         };
 
+        public static readonly ConfigGroup MechanicGroup = new ConfigGroup("Teclas e ajuste",
+            new ConfigField("MechanicMode", "HoldKey", FieldKind.Key, "MOUSE-SIDE1-BTN", "Tecla do modo mecânica (segurar)",
+                "Enquanto estiver pressionada, o modo fica ativo. Ao soltar, tudo volta ao normal."),
+            new ConfigField("MechanicMode", "MirrorKey", FieldKind.Key, "F", "Tecla de espelhar (segurar)",
+                "Com ela pressionada, o analógico esquerdo espelha o direito (ligação direta). Sem ela, só o direito se move."),
+            new ConfigField("MechanicMode", "Sensitivity", FieldKind.Number, "3", "Sensibilidade do mouse",
+                "Quanto o analógico anda por movimento do mouse. Maior = chega à borda com menos movimento."),
+            new ConfigField("MechanicMode", "MirrorY", FieldKind.Bool, "0", "Espelhar também o eixo vertical",
+                "Desligado: cima/baixo iguais nos dois analógicos (padrão da ligação direta). Ligado: invertidos."),
+            new ConfigField("MechanicMode", "ShowNotification", FieldKind.Bool, "1", "Mostrar aviso ao ativar", ""),
+            new ConfigField("MechanicMode", "NotificationText", FieldKind.Text, "Modo mecanica", "Texto do aviso", ""));
+
         public static readonly List<BindingGroup> BindingGroups = new List<BindingGroup>
         {
             new BindingGroup("Analógico esquerdo (movimento)",
