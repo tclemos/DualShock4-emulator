@@ -1,5 +1,6 @@
 ﻿#include <Windows.h>
 #include <mutex>
+#include <atomic>
 #include "ViGEm\Client.h"
 #include "IniReader\IniReader.h"
 #include "DS4Emulator.h"
@@ -368,6 +369,19 @@ void MainTextUpdate() {
 	//system("cls"); DefaultMainText();
 }
 
+// Reload the user's cursor scheme (correct size and style) instead of restoring a copied handle
+std::atomic<bool> CursorNeedsRestore(false);
+void RestoreSystemCursors() {
+	SystemParametersInfo(SPI_SETCURSORS, 0, NULL, 0);
+	CursorNeedsRestore = false;
+}
+
+// Also restore the cursor when the console window is closed or Ctrl+C is pressed
+BOOL WINAPI ConsoleCtrlHandler(DWORD CtrlType) {
+	if (CursorNeedsRestore) RestoreSystemCursors();
+	return FALSE;
+}
+
 std::string ProfileDisplayName(const std::string &ProfileFile) {
 	if (ProfileFile.size() > 4) return ProfileFile.substr(0, ProfileFile.size() - 4);
 	return ProfileFile;
@@ -437,7 +451,12 @@ int main(int argc, char **argv)
 	HCURSOR CurCursor = CopyCursor(LoadCursor(0, IDC_ARROW));
 	HCURSOR CursorEmpty = LoadCursorFromFile("EmptyCursor.cur");
 	CursorHidden = IniFile.ReadBoolean("KeyboardMouse", "HideCursorAfterStart", false);
-	if (CursorHidden) { SetSystemCursor(CursorEmpty, OCR_NORMAL); CursorHidden = true; }
+	if (CursorHidden) { SetSystemCursor(CopyCursor(CursorEmpty), OCR_NORMAL); CursorHidden = true; CursorNeedsRestore = true; }
+	SetConsoleCtrlHandler(ConsoleCtrlHandler, TRUE);
+
+	// Hide the cursor only while emulation is active (configured window in focus) and centering is on
+	bool HideCursorWhenActive = IniFile.ReadBoolean("KeyboardMouse", "HideCursorWhenActive", false);
+	bool AutoCursorHidden = false;
 
 	// Config parameters
 	bool InvertX = IniFile.ReadBoolean("Main", "InvertX", false);
@@ -922,6 +941,18 @@ int main(int argc, char **argv)
 			PSRemotePlayWindow = FindWindow(NULL, WindowTitle2.c_str());
 			bool PSRemotePlayFound = (PSRemotePlayWindow != 0) && (IsWindowVisible(PSRemotePlayWindow)) && (PSRemotePlayWindow == GetForegroundWindow());
 
+			if (HideCursorWhenActive && !CursorHidden) {
+				bool WantCursorHidden = (ActivateInAnyWindow || PSNowFound || PSRemotePlayFound) && CenteringEnable;
+				if (WantCursorHidden && !AutoCursorHidden) {
+					SetSystemCursor(CopyCursor(CursorEmpty), OCR_NORMAL);
+					AutoCursorHidden = true;
+					CursorNeedsRestore = true;
+				} else if (!WantCursorHidden && AutoCursorHidden) {
+					RestoreSystemCursors();
+					AutoCursorHidden = false;
+				}
+			}
+
 			// Switch profiles with single keys / mouse buttons (only while emulation is active)
 			bool NextProfileKeyDown = KEY_ID_NEXT_PROFILE != 0 && IsKeyPressed(KEY_ID_NEXT_PROFILE);
 			bool PrevProfileKeyDown = KEY_ID_PREV_PROFILE != 0 && IsKeyPressed(KEY_ID_PREV_PROFILE);
@@ -991,7 +1022,7 @@ int main(int argc, char **argv)
 
 				// Cursor hide
 				if (CursorHidden == false && IsKeyPressed(VK_F2)) {
-					SetSystemCursor(CursorEmpty, OCR_NORMAL); CursorHidden = true;
+					SetSystemCursor(CopyCursor(CursorEmpty), OCR_NORMAL); CursorHidden = true; CursorNeedsRestore = true;
 					printf(" The cursor is hidden. To display the cursor, press \"ALT\" + \"Escape\".\n");
 					SkipPollCount = SkipPollTimeOut;
 				}
@@ -1325,7 +1356,7 @@ int main(int argc, char **argv)
 		if (SkipPollCount > 0) SkipPollCount--;
 	}
 
-	if (CursorHidden) SetSystemCursor(CurCursor, OCR_NORMAL);
+	if (CursorHidden || AutoCursorHidden || CursorNeedsRestore) RestoreSystemCursors();
 
 	vigem_target_remove(client, ds4);
 	vigem_target_free(ds4);
